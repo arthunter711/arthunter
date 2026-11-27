@@ -8,10 +8,7 @@ from playwright.async_api import async_playwright
 
 DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK") or "https://discord.com/api/webhooks/1575592184730746890/Z4aIK0N9Afj2fSthkNRkAXFYTgix-UuvPscLNvb2sn31EDIBsp_iwFrW_g1kzNJY_U4d"
 GEMINI_API_KEY = os.environ.get("GEMINI_KEY")
-
-# Aapka Twitter Token direct code mein set kar diya hai (No missing error anymore)
-env_token = os.environ.get("TWITTER_AUTH_TOKEN", "").strip()
-AUTH_TOKEN = env_token if len(env_token) > 10 else "6d3b8b1d7dbe1780c8e2aea9e1c7e8af502892b6"
+AUTH_TOKEN = "6d3b8b1d7dbe1780c8e2aea9e1c7e8af502892b6"
 
 SEARCH_QUERIES = [
     # 1. Anime Art & General Illustrations (厚塗り / キャラ絵)
@@ -43,7 +40,7 @@ def send_discord_msg(title, description, color=5763719, fields=None, url=None):
         "title": title,
         "description": description,
         "color": color,
-        "footer": {"text": "Aonagi Rei Studio • Cloud Hunter"}
+        "footer": {"text": "Aonagi Rei Studio • 24/7 Cloud Hunter"}
     }
     if url:
         embed["url"] = url
@@ -120,15 +117,11 @@ def evaluate_and_generate_pitch(tweet_text):
         return {"is_client": False}
 
 async def main():
-    print("Cloud Hunter Starting...", flush=True)
-
-    token_status = "✅ Token Loaded (Active)" if AUTH_TOKEN and len(AUTH_TOKEN) > 10 else "❌ Token MISSING"
-    send_discord_msg(
-        "🟢 CLOUD SCANNER ACTIVE",
-        f"Status: {token_status}\nBot Twitter par live buyers search kar raha hai across all categories..."
-    )
+    print("🚀 Cloud Hunter Starting...", flush=True)
 
     seen_leads = load_seen()
+    scan_summary = []
+    total_qualified = 0
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(
@@ -144,20 +137,24 @@ async def main():
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
         )
 
-        token_clean = AUTH_TOKEN.strip()
-        print(f"Injecting Cookie: {token_clean[:6]}...", flush=True)
-        try:
-            await context.add_cookies([
-                {"name": "auth_token", "value": token_clean, "domain": ".x.com", "path": "/"},
-                {"name": "auth_token", "value": token_clean, "domain": ".twitter.com", "path": "/"}
-            ])
-        except Exception as ce:
-            print(f"Cookie error: {ce}", flush=True)
+        # Twitter Auth Cookie Injection
+        await context.add_cookies([
+            {"name": "auth_token", "value": AUTH_TOKEN, "domain": ".x.com", "path": "/"},
+            {"name": "auth_token", "value": AUTH_TOKEN, "domain": ".twitter.com", "path": "/"}
+        ])
 
         page = await context.new_page()
 
-        total_qualified = 0
-        for query in SEARCH_QUERIES:
+        # Step 1: Handshake with Twitter Home (Sets CSRF and unlocks full search)
+        try:
+            await page.goto("https://x.com/home", wait_until="domcontentloaded", timeout=20000)
+            await asyncio.sleep(3)
+            print(f"Logged in Home Handshake URL: {page.url}", flush=True)
+        except Exception as he:
+            print(f"Home handshake warning: {he}", flush=True)
+
+        # Step 2: Hunt in all categories
+        for idx, query in enumerate(SEARCH_QUERIES, 1):
             encoded_query = urllib.parse.quote(query)
             search_url = f"https://x.com/search?q={encoded_query}&f=live"
             print(f"Searching: {query}", flush=True)
@@ -167,7 +164,9 @@ async def main():
                 await asyncio.sleep(5)
 
                 tweets = await page.locator('article[data-testid="tweet"]').all()
-                print(f"Found {len(tweets)} tweets.", flush=True)
+                count = len(tweets)
+                print(f"Query {idx}: Found {count} tweets.", flush=True)
+                scan_summary.append(f"• Q{idx}: {count} tweets")
 
                 for tweet in tweets[:6]:
                     try:
@@ -195,8 +194,8 @@ async def main():
                                 {"name": "Action Link", "value": f"[Click here to Open Tweet]({tweet_url})", "inline": False}
                             ]
                             send_discord_msg(
-                                f"🎯 TARGET LEAD: {lead_eval.get('lead_type', 'Art Request')}",
-                                "Naya paying buyer mil gaya hai! Script copy karke reply karein:",
+                                f"🎯 HIGH-VALUE BUYER: {lead_eval.get('lead_type', 'Art Request')}",
+                                "Naya paying buyer mil gaya hai! Script copy karke Twitter par reply karein:",
                                 color=3447003,
                                 fields=fields,
                                 url=tweet_url
@@ -215,7 +214,15 @@ async def main():
                 continue
 
         await browser.close()
-        print(f"Scan finished! Total qualified leads: {total_qualified}", flush=True)
+
+    # Scan Complete Summary to Discord Mobile
+    summary_text = "\n".join(scan_summary)
+    send_discord_msg(
+        "📊 SCAN COMPLETE (24/7 Cloud Report)",
+        f"Round Mukammal!\n\n**Categories Scanned:**\n{summary_text}\n\n**Total Paying Buyers Pushed:** {total_qualified}\n*Agla scan 15 minute baad khud hoga.*",
+        color=5763719 if total_qualified > 0 else 9807270
+    )
+    print("Scan finished successfully!", flush=True)
 
 if __name__ == "__main__":
     asyncio.run(main())
