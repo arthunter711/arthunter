@@ -7,7 +7,7 @@ import requests
 from playwright.sync_api import sync_playwright
 
 # ================= CONFIGURATION =================
-DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK", "https://discord.com/api/webhooks/1575592184730746890/Z4aIK0N9Afj2fSthkNRkAXFYTgix-UuvPscLNvb2sn31EDIBsp_iwFrW_g1kzNJY_U4d")
+DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK", ")
 GEMINI_KEY = os.environ.get("GEMINI_KEY", "")
 
 SEARCH_QUERIES = [
