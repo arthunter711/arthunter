@@ -34,7 +34,30 @@ def save_seen(seen_set):
     with open(SEEN_FILE, "w", encoding="utf-8") as f:
         json.dump(list(seen_set), f)
 
+def send_startup_ping():
+    """Cloud bot start hote hi Discord par ping bhejega"""
+    if not DISCORD_WEBHOOK_URL:
+        print("Error: DISCORD_WEBHOOK secret not found!")
+        return
+    payload = {
+        "username": "Art Lead Hunter",
+        "avatar_url": "https://i.imgur.com/4M34hi2.png",
+        "embeds": [{
+            "title": "🟢 CLOUD HUNTER ONLINE & ACTIVE!",
+            "description": "Microsoft Cloud runner se live search shuru ho chuki hai. Jaise hi real paying client milega, tayyar pitch ke saath lead yahan aayegi!",
+            "color": 5763719,
+            "footer": {"text": "Aonagi Rei Studio - 24/7 Cloud Bot"}
+        }]
+    }
+    try:
+        r = requests.post(DISCORD_WEBHOOK_URL, json=payload, timeout=10)
+        print(f"Startup Ping Status: {r.status_code}")
+    except Exception as e:
+        print(f"Discord Ping Error: {e}")
+
 def evaluate_and_generate_pitch(tweet_text):
+    if not GEMINI_API_KEY:
+        return {"is_client": False}
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={GEMINI_API_KEY}"
     prompt = f"""
     You are an elite art sales AI for:
@@ -117,35 +140,44 @@ def send_discord_notification(tweet_url, tweet_text, lead_info):
         pass
 
 async def main():
+    print("=" * 60, flush=True)
+    print("🚀 Cloud Hunter Starting...", flush=True)
+    print("=" * 60, flush=True)
+
+    send_startup_ping()
+
     seen_leads = load_seen()
-    print("🚀 Cloud Hunter Active...")
 
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+        browser = await p.chromium.launch(
+            headless=True,
+            args=["--no-sandbox", "--disable-setuid-sandbox"]
+        )
         context = await browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
         )
 
-        # Inject Twitter Login Cookie
         if AUTH_TOKEN:
-            await context.add_cookies([{
-                "name": "auth_token",
-                "value": AUTH_TOKEN,
-                "domain": ".x.com",
-                "path": "/"
-            }])
+            print("Injecting Twitter Auth Cookie...", flush=True)
+            await context.add_cookies([
+                {"name": "auth_token", "value": AUTH_TOKEN, "domain": ".x.com", "path": "/"},
+                {"name": "auth_token", "value": AUTH_TOKEN, "domain": ".twitter.com", "path": "/"}
+            ])
 
         page = await context.new_page()
 
         for query in SEARCH_QUERIES:
             encoded_query = urllib.parse.quote(query)
             search_url = f"https://x.com/search?q={encoded_query}&f=live"
+            print(f"\n🔍 Searching: {query}", flush=True)
 
             try:
                 await page.goto(search_url, wait_until="domcontentloaded", timeout=25000)
                 await asyncio.sleep(4)
+                print(f"Current URL: {page.url}", flush=True)
 
                 tweets = await page.locator('article[data-testid="tweet"]').all()
+                print(f"   -> Found {len(tweets)} live tweets.", flush=True)
 
                 for tweet in tweets[:6]:
                     tweet_text = await tweet.inner_text()
@@ -163,7 +195,7 @@ async def main():
 
                     lead_eval = evaluate_and_generate_pitch(tweet_text)
                     if lead_eval.get("is_client") is True:
-                        print(f"Found Buyer: {tweet_url}")
+                        print(f"   ✨ REAL BUYER FOUND: {tweet_url}", flush=True)
                         send_discord_notification(tweet_url, tweet_text, lead_eval)
                         seen_leads.add(tweet_id)
                         save_seen(seen_leads)
@@ -172,9 +204,10 @@ async def main():
                         save_seen(seen_leads)
 
             except Exception as e:
-                print(f"Search error: {e}")
+                print(f"   Search error: {e}", flush=True)
 
         await browser.close()
+        print("\n🏁 Search Scan Complete!", flush=True)
 
 if __name__ == "__main__":
     asyncio.run(main())
