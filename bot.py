@@ -6,7 +6,8 @@ import urllib.parse
 import requests
 from playwright.async_api import async_playwright
 
-DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK")
+DISCORD_WEBHOOK_URL = os.environ.get("https://discord.com/api/webhooks/1575592184730746890/Z4aIK0N9Afj2fSthkNRkAXFYTgix-UuvPscLNvb2sn31EDIBsp_iwFrW_g1kzNJY_U4d
+")
 GEMINI_API_KEY = os.environ.get("GEMINI_KEY")
 AUTH_TOKEN = os.environ.get("5bccd130f3249bf4994c8981cf96722d5ad11fcc")
 
