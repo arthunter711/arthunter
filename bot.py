@@ -15,7 +15,7 @@ SEARCH_QUERIES = [
     '立ち絵 依頼 募集 (VTuber OR 歌い手) -filter:replies',
     'Live2D (依頼 OR 募集 OR モデラー) -filter:replies',
     '(MVイラスト OR 動画師 OR MV制作) 依頼 募集 -filter:replies',
-    '(SDキャラ OR ミニキャラ OR アイコン) 有償依頼 探してます -filter:replies',
+    '(SDキャラ OR ミニキャラ OR アイコン) 有償依頼 探してます IRIAM #Spoon-filter:replies',
     'looking for vtuber artist commission -filter:replies',
     'looking for mv artist OR video editor commission -filter:replies'
 ]
