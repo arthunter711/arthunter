@@ -109,7 +109,7 @@ async def main():
     print("Cloud Hunter Starting...", flush=True)
 
     # Status check alert to mobile
-    token_status = "✅ Token Loaded" if AUTH_TOKEN and len(6d3b8b1d7dbe1780c8e2aea9e1c7e8af502892b6.strip()) > 10 else "❌ Token MISSING (Search blocked)"
+    token_status = "✅ Token Loaded" if AUTH_TOKEN and len(AUTH_TOKEN.strip()) > 10 else "❌ Token MISSING (Search blocked)"
     send_discord_msg(
         "🟢 CLOUD SCANNER ACTIVE",
         f"Status: {token_status}\nBot Twitter par live buyers search kar raha hai..."
