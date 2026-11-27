@@ -1,10 +1,15 @@
 # -*- coding: utf-8 -*-
-import asyncio, json, os, urllib.parse, requests
+import asyncio
+import json
+import os
+import urllib.parse
+import requests
 from playwright.async_api import async_playwright
 
 DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK")
 GEMINI_API_KEY = os.environ.get("GEMINI_KEY")
-AUTH_TOKEN = os.environ.get("5bccd130f3249bf4994c8981cf96722d5ad11fcc")
+AUTH_TOKEN = os.environ.get("TWITTER_AUTH_TOKEN")
+
 SEARCH_QUERIES = [
     '#有償依頼 (イラスト OR 絵師様) 探してます -filter:replies',
     '立ち絵 依頼 募集 (VTuber OR 歌い手) -filter:replies',
