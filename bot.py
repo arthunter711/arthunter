@@ -6,21 +6,60 @@ import urllib.parse
 import requests
 from playwright.async_api import async_playwright
 
-DISCORD_WEBHOOK_URL = os.environ.get("https://discord.com/api/webhooks/1575592184730746890/Z4aIK0N9Afj2fSthkNRkAXFYTgix-UuvPscLNvb2sn31EDIBsp_iwFrW_g1kzNJY_U4d
-")
+# Webhook setting (Fallback ke sath taake kabhi fail na ho)
+DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK") or "https://discord.com/api/webhooks/1575592184730746890/Z4aIK0N9Afj2fSthkNRkAXFYTgix-UuvPscLNvb2sn31EDIBsp_iwFrW_g1kzNJY_U4d"
 GEMINI_API_KEY = os.environ.get("GEMINI_KEY")
 AUTH_TOKEN = os.environ.get("5bccd130f3249bf4994c8981cf96722d5ad11fcc")
 
 SEARCH_QUERIES = [
-    '#有償依頼 (イラスト OR MV OR 立ち絵 OR アイコン) -filter:replies',
-    'イラスト依頼 探してます -filter:replies',
-    'MVイラスト 募集 -filter:replies',
-    '立ち絵 依頼 募集 -filter:replies',
-    'looking for vtuber artist commission',
-    'looking for mv artist commission'
+    # 1. Anime Art & General Illustrations (厚塗り / キャラ絵)
+    '#有償依頼 (イラスト OR 絵師様) 探してます -filter:replies',
+    
+    # 2. VTuber Design & Tachi-e (立ち絵 / キャラデザ)
+    '立ち絵 依頼 募集 (VTuber OR 歌い手) -filter:replies',
+    
+    # 3. Live2D Model & Rigging (モデリング)
+    'Live2D (依頼 OR 募集 OR モデラー) -filter:replies',
+    
+    # 4. MV Illustration & Video Editing / MV Clips (動画師 / MV制作)
+    '(MVイラスト OR 動画師 OR MV制作) 依頼 募集 -filter:replies',
+    
+    # 5. SD Chibi & Icons (ミニキャラ / グッズ)
+    '(SDキャラ OR ミニキャラ OR アイコン) 有償依頼 探してます -filter:replies',
+    
+    # 6. Global English VTuber, MV & Video Editor Leads
+    'looking for vtuber artist commission -filter:replies',
+    'looking for mv artist OR video editor commission -filter:replies'
 ]
 
 SEEN_FILE = "seen_leads.json"
+
+def send_discord_msg(title, description, color=5763719, fields=None, url=None):
+    """Direct helper to push messages to your phone"""
+    if not DISCORD_WEBHOOK_URL:
+        print("❌ Webhook URL missing!")
+        return
+    embed = {
+        "title": title,
+        "description": description,
+        "color": color,
+        "footer": {"text": "Aonagi Rei Studio • Cloud Hunter"}
+    }
+    if url:
+        embed["url"] = url
+    if fields:
+        embed["fields"] = fields
+        
+    payload = {
+        "username": "Art Lead Hunter",
+        "avatar_url": "https://i.imgur.com/4M34hi2.png",
+        "embeds": [embed]
+    }
+    try:
+        r = requests.post(DISCORD_WEBHOOK_URL, json=payload, timeout=10)
+        print(f"Discord Response Status: {r.status_code}")
+    except Exception as e:
+        print(f"Discord Send Error: {e}")
 
 def load_seen():
     if os.path.exists(SEEN_FILE):
@@ -35,27 +74,6 @@ def save_seen(seen_set):
     with open(SEEN_FILE, "w", encoding="utf-8") as f:
         json.dump(list(seen_set), f)
 
-def send_startup_ping():
-    """Cloud bot start hote hi Discord par ping bhejega"""
-    if not DISCORD_WEBHOOK_URL:
-        print("Error: DISCORD_WEBHOOK secret not found!")
-        return
-    payload = {
-        "username": "Art Lead Hunter",
-        "avatar_url": "https://i.imgur.com/4M34hi2.png",
-        "embeds": [{
-            "title": "🟢 CLOUD HUNTER ONLINE & ACTIVE!",
-            "description": "Microsoft Cloud runner se live search shuru ho chuki hai. Jaise hi real paying client milega, tayyar pitch ke saath lead yahan aayegi!",
-            "color": 5763719,
-            "footer": {"text": "Aonagi Rei Studio - 24/7 Cloud Bot"}
-        }]
-    }
-    try:
-        r = requests.post(DISCORD_WEBHOOK_URL, json=payload, timeout=10)
-        print(f"Startup Ping Status: {r.status_code}")
-    except Exception as e:
-        print(f"Discord Ping Error: {e}")
-
 def evaluate_and_generate_pitch(tweet_text):
     if not GEMINI_API_KEY:
         return {"is_client": False}
@@ -69,12 +87,12 @@ def evaluate_and_generate_pitch(tweet_text):
     "{tweet_text}"
 
     Criteria:
-    1. Is this a REAL paying client looking to hire/commission an artist?
-    (Reject artists promoting their work, giveaways, RT bots, and free requests).
+    1. Is this a REAL paying client looking to hire/commission an artist, Live2D rigger, or video editor?
+    (Reject artists promoting their work, portfolio RTs, giveaways, and free requests).
     If NO, output strictly: {{"is_client": false}}
 
     2. If YES, generate:
-    - "lead_type": Brief title (e.g. MV Illustration, VTuber Design, Chibi/SD, Character Tachi-e)
+    - "lead_type": Exact Category (e.g. VTuber Live2D, MV Illustration, Video Editing / 動画師, Chibi/SD, Character Tachi-e)
     - "outreach_script": EXACTLY 3 to 4 lines maximum polite pitch.
         - Japanese: Professional Studio Keigo, sign off with '青凪レイ (Aonagi Rei)'. Mention fast delivery / high quality.
         - English: Professional studio pitch, sign off with 'Rei / Studio LumiAtelier'.
@@ -99,60 +117,26 @@ def evaluate_and_generate_pitch(tweet_text):
     except:
         return {"is_client": False}
 
-def send_discord_notification(tweet_url, tweet_text, lead_info):
-    embed = {
-        "title": f"🎯 NEW CLIENT LEAD: {lead_info.get('lead_type', 'Art Request')}",
-        "url": tweet_url,
-        "color": 3447003,
-        "fields": [
-            {
-                "name": "📌 Original Tweet",
-                "value": f"```{tweet_text[:300]}...```" if len(tweet_text) > 300 else f"```{tweet_text}```",
-                "inline": False
-            },
-            {
-                "name": "🇯🇵 / 🌐 READY-TO-USE REPLY SCRIPT (Copy-Paste)",
-                "value": f"```\n{lead_info.get('outreach_script', '')}\n```",
-                "inline": False
-            },
-            {
-                "name": "🇵🇰 ROMAN URDU MEANING",
-                "value": lead_info.get('roman_urdu', 'Client ko art chahiye.'),
-                "inline": False
-            },
-            {
-                "name": "🔗 Action Link",
-                "value": f"[Click here to Open Tweet & Paste Script]({tweet_url})",
-                "inline": False
-            }
-        ],
-        "footer": {
-            "text": "Aonagi Rei Hunter - Studio LumiAtelier"
-        }
-    }
-    payload = {
-        "username": "Art Lead Hunter",
-        "avatar_url": "https://i.imgur.com/4M34hi2.png",
-        "embeds": [embed]
-    }
-    try:
-        requests.post(DISCORD_WEBHOOK_URL, json=payload, timeout=10)
-    except:
-        pass
-
 async def main():
-    print("=" * 60, flush=True)
     print("🚀 Cloud Hunter Starting...", flush=True)
-    print("=" * 60, flush=True)
 
-    send_startup_ping()
+    # PEHLA KAAM: Mobile Discord par confirmation ping
+    send_discord_msg(
+        "🟢 CLOUD HUNTER ONLINE & ACTIVE!",
+        "Har 15 minute baad bot in categories ke paying clients dhoond raha hai:\n• VTuber (Design & Live2D)\n• MV Art & Video Editing (動画師)\n• Thick Painting & Character Art\n• SD / Chibi / Icons\n\nJaise hi client milega, ready-to-use script mobile par pohnch jayegi!"
+    )
 
     seen_leads = load_seen()
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(
             headless=True,
-            args=["--no-sandbox", "--disable-setuid-sandbox"]
+            args=[
+                "--no-sandbox",
+                "--disable-setuid-sandbox",
+                "--disable-dev-shm-usage",
+                "--disable-gpu"
+            ]
         )
         context = await browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
@@ -170,15 +154,14 @@ async def main():
         for query in SEARCH_QUERIES:
             encoded_query = urllib.parse.quote(query)
             search_url = f"https://x.com/search?q={encoded_query}&f=live"
-            print(f"\n🔍 Searching: {query}", flush=True)
+            print(f"\n🔍 Searching Category: {query}", flush=True)
 
             try:
                 await page.goto(search_url, wait_until="domcontentloaded", timeout=25000)
                 await asyncio.sleep(4)
-                print(f"Current URL: {page.url}", flush=True)
 
                 tweets = await page.locator('article[data-testid="tweet"]').all()
-                print(f"   -> Found {len(tweets)} live tweets.", flush=True)
+                print(f"Found {len(tweets)} tweets.", flush=True)
 
                 for tweet in tweets[:6]:
                     tweet_text = await tweet.inner_text()
@@ -196,8 +179,20 @@ async def main():
 
                     lead_eval = evaluate_and_generate_pitch(tweet_text)
                     if lead_eval.get("is_client") is True:
-                        print(f"   ✨ REAL BUYER FOUND: {tweet_url}", flush=True)
-                        send_discord_notification(tweet_url, tweet_text, lead_eval)
+                        print(f"✨ REAL BUYER FOUND: {tweet_url}", flush=True)
+                        fields = [
+                            {"name": "Original Tweet", "value": f"```{tweet_text[:300]}...```" if len(tweet_text) > 300 else f"```{tweet_text}```", "inline": False},
+                            {"name": "READY-TO-USE SCRIPT (Copy-Paste)", "value": f"```\n{lead_eval.get('outreach_script', '')}\n```", "inline": False},
+                            {"name": "ROMAN URDU MEANING", "value": lead_eval.get('roman_urdu', 'Client ko kaam chahiye.'), "inline": False},
+                            {"name": "Action Link", "value": f"[Click here to Open Tweet]({tweet_url})", "inline": False}
+                        ]
+                        send_discord_msg(
+                            f"🎯 NEW LEAD: {lead_eval.get('lead_type', 'Art Request')}",
+                            "Naya paying buyer mil gaya hai! Script copy karke reply karein:",
+                            color=3447003,
+                            fields=fields,
+                            url=tweet_url
+                        )
                         seen_leads.add(tweet_id)
                         save_seen(seen_leads)
                     else:
@@ -205,10 +200,10 @@ async def main():
                         save_seen(seen_leads)
 
             except Exception as e:
-                print(f"   Search error: {e}", flush=True)
+                print(f"Search error: {e}", flush=True)
 
         await browser.close()
-        print("\n🏁 Search Scan Complete!", flush=True)
+        print("\n🏁 Complete Scan Finished!", flush=True)
 
 if __name__ == "__main__":
     asyncio.run(main())
