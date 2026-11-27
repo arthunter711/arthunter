@@ -6,25 +6,25 @@ import urllib.parse
 import requests
 from playwright.async_api import async_playwright
 
-# Webhook setting (Fallback ke sath taake kabhi fail na ho)
-DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK") or "https://discord.com/api/webhooks/1575592184730746890/Z4aIK0N9Afj2fSthkNRkAXFYTgix-UuvPscLNvb2sn31EDIBsp_iwFrW_g1kzNJY_U4d"
+DISCORD_WEBHOOK_URL = os.environ.get("https://discord.com/api/webhooks/1575592184730746890/Z4aIK0N9Afj2fSthkNRkAXFYTgix-UuvPscLNvb2sn31EDIBsp_iwFrW_g1kzNJY_U4d
+")
 GEMINI_API_KEY = os.environ.get("GEMINI_KEY")
 AUTH_TOKEN = os.environ.get("5bccd130f3249bf4994c8981cf96722d5ad11fcc")
 
 SEARCH_QUERIES = [
-    # 1. Anime Art & General Illustrations (厚塗り / キャラ絵)
+    # 1. Anime Art & General Illustrations
     '#有償依頼 (イラスト OR 絵師様) 探してます -filter:replies',
     
-    # 2. VTuber Design & Tachi-e (立ち絵 / キャラデザ)
+    # 2. VTuber Design & Tachi-e
     '立ち絵 依頼 募集 (VTuber OR 歌い手) -filter:replies',
     
-    # 3. Live2D Model & Rigging (モデリング)
+    # 3. Live2D Model & Rigging
     'Live2D (依頼 OR 募集 OR モデラー) -filter:replies',
     
-    # 4. MV Illustration & Video Editing / MV Clips (動画師 / MV制作)
+    # 4. MV Illustration & Video Editing / MV Clips
     '(MVイラスト OR 動画師 OR MV制作) 依頼 募集 -filter:replies',
     
-    # 5. SD Chibi & Icons (ミニキャラ / グッズ)
+    # 5. SD Chibi & Icons
     '(SDキャラ OR ミニキャラ OR アイコン) 有償依頼 探してます -filter:replies',
     
     # 6. Global English VTuber, MV & Video Editor Leads
@@ -37,7 +37,7 @@ SEEN_FILE = "seen_leads.json"
 def send_discord_msg(title, description, color=5763719, fields=None, url=None):
     """Direct helper to push messages to your phone"""
     if not DISCORD_WEBHOOK_URL:
-        print("❌ Webhook URL missing!")
+        print("Webhook URL missing in Secrets!")
         return
     embed = {
         "title": title,
@@ -118,9 +118,9 @@ def evaluate_and_generate_pitch(tweet_text):
         return {"is_client": False}
 
 async def main():
-    print("🚀 Cloud Hunter Starting...", flush=True)
+    print("Cloud Hunter Starting...", flush=True)
 
-    # PEHLA KAAM: Mobile Discord par confirmation ping
+    # Startup ping for Discord
     send_discord_msg(
         "🟢 CLOUD HUNTER ONLINE & ACTIVE!",
         "Har 15 minute baad bot in categories ke paying clients dhoond raha hai:\n• VTuber (Design & Live2D)\n• MV Art & Video Editing (動画師)\n• Thick Painting & Character Art\n• SD / Chibi / Icons\n\nJaise hi client milega, ready-to-use script mobile par pohnch jayegi!"
@@ -154,7 +154,7 @@ async def main():
         for query in SEARCH_QUERIES:
             encoded_query = urllib.parse.quote(query)
             search_url = f"https://x.com/search?q={encoded_query}&f=live"
-            print(f"\n🔍 Searching Category: {query}", flush=True)
+            print(f"Searching Category: {query}", flush=True)
 
             try:
                 await page.goto(search_url, wait_until="domcontentloaded", timeout=25000)
@@ -179,7 +179,7 @@ async def main():
 
                     lead_eval = evaluate_and_generate_pitch(tweet_text)
                     if lead_eval.get("is_client") is True:
-                        print(f"✨ REAL BUYER FOUND: {tweet_url}", flush=True)
+                        print(f"REAL BUYER FOUND: {tweet_url}", flush=True)
                         fields = [
                             {"name": "Original Tweet", "value": f"```{tweet_text[:300]}...```" if len(tweet_text) > 300 else f"```{tweet_text}```", "inline": False},
                             {"name": "READY-TO-USE SCRIPT (Copy-Paste)", "value": f"```\n{lead_eval.get('outreach_script', '')}\n```", "inline": False},
@@ -203,7 +203,7 @@ async def main():
                 print(f"Search error: {e}", flush=True)
 
         await browser.close()
-        print("\n🏁 Complete Scan Finished!", flush=True)
+        print("Complete Scan Finished!", flush=True)
 
 if __name__ == "__main__":
     asyncio.run(main())
