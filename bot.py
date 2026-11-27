@@ -3,12 +3,16 @@ import asyncio
 import json
 import os
 import urllib.parse
+import random
 import requests
 from playwright.async_api import async_playwright
 
 DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK") or "https://discord.com/api/webhooks/1575592184730746890/Z4aIK0N9Afj2fSthkNRkAXFYTgix-UuvPscLNvb2sn31EDIBsp_iwFrW_g1kzNJY_U4d"
 GEMINI_API_KEY = os.environ.get("GEMINI_KEY")
+
+# Hardcoded Twitter Unlocked Tokens
 AUTH_TOKEN = "6d3b8b1d7dbe1780c8e2aea9e1c7e8af502892b6"
+CT0_TOKEN = "44cbb370ed7fa1c0376ffbbc5bf29854471f65f8c15ffe3f8cfe7da75dfc4b5e9724822af017ccafe9d753fc9c3dfac028236beece5d6abd697b434df19e9821c0f6fd9f6c294a3ad29fd066149846fe"
 
 SEARCH_QUERIES = [
     # 1. Anime Art & General Illustrations (厚塗り / キャラ絵)
@@ -91,7 +95,7 @@ def evaluate_and_generate_pitch(tweet_text):
     If NO, output strictly: {{"is_client": false}}
 
     2. If YES, generate:
-    - "lead_type": Exact Category (e.g. VTuber Live2D, MV Illustration, Video Editing, Chibi/SD, Character Tachi-e)
+    - "lead_type": Exact Category (e.g. VTuber Live2D, MV Illustration, Video Editing / 動画師, Chibi/SD, Character Tachi-e)
     - "outreach_script": EXACTLY 3 to 4 lines maximum polite pitch.
         - Japanese: Professional Studio Keigo, sign off with '青凪レイ (Aonagi Rei)'. Mention fast delivery / high quality.
         - English: Professional studio pitch, sign off with 'Rei / Studio LumiAtelier'.
@@ -117,7 +121,7 @@ def evaluate_and_generate_pitch(tweet_text):
         return {"is_client": False}
 
 async def main():
-    print("🚀 Cloud Hunter Starting...", flush=True)
+    print("🚀 Cloud Hunter Starting with Full Auth (auth_token + ct0)...", flush=True)
 
     seen_leads = load_seen()
     scan_summary = []
@@ -134,38 +138,53 @@ async def main():
             ]
         )
         context = await browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+            locale="ja-JP",
+            timezone_id="Asia/Tokyo"
         )
+        await context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
 
-        # Twitter Auth Cookie Injection
-        await context.add_cookies([
-            {"name": "auth_token", "value": AUTH_TOKEN, "domain": ".x.com", "path": "/"},
-            {"name": "auth_token", "value": AUTH_TOKEN, "domain": ".twitter.com", "path": "/"}
-        ])
+        # Inject Both Auth Cookies
+        cookies_payload = [
+            {"name": "auth_token", "value": AUTH_TOKEN, "domain": ".x.com", "path": "/", "secure": True},
+            {"name": "ct0", "value": CT0_TOKEN, "domain": ".x.com", "path": "/", "secure": True},
+            {"name": "auth_token", "value": AUTH_TOKEN, "domain": ".twitter.com", "path": "/", "secure": True},
+            {"name": "ct0", "value": CT0_TOKEN, "domain": ".twitter.com", "path": "/", "secure": True}
+        ]
+        await context.add_cookies(cookies_payload)
+        print("Both cookies injected successfully!", flush=True)
 
         page = await context.new_page()
 
-        # Step 1: Handshake with Twitter Home (Sets CSRF and unlocks full search)
+        # Twitter Home Handshake
         try:
             await page.goto("https://x.com/home", wait_until="domcontentloaded", timeout=20000)
-            await asyncio.sleep(3)
-            print(f"Logged in Home Handshake URL: {page.url}", flush=True)
+            await asyncio.sleep(4)
+            print(f"Home URL reached: {page.url}", flush=True)
         except Exception as he:
-            print(f"Home handshake warning: {he}", flush=True)
+            print(f"Home handshake note: {he}", flush=True)
 
-        # Step 2: Hunt in all categories
         for idx, query in enumerate(SEARCH_QUERIES, 1):
             encoded_query = urllib.parse.quote(query)
             search_url = f"https://x.com/search?q={encoded_query}&f=live"
-            print(f"Searching: {query}", flush=True)
+            print(f"Searching Q{idx}: {query}", flush=True)
 
             try:
                 await page.goto(search_url, wait_until="domcontentloaded", timeout=25000)
                 await asyncio.sleep(5)
 
+                try:
+                    await page.wait_for_selector('article[data-testid="tweet"]', timeout=6000)
+                except:
+                    pass
+
+                # Scroll down slightly to trigger loading
+                await page.evaluate("window.scrollBy(0, 700)")
+                await asyncio.sleep(2)
+
                 tweets = await page.locator('article[data-testid="tweet"]').all()
                 count = len(tweets)
-                print(f"Query {idx}: Found {count} tweets.", flush=True)
+                print(f"Q{idx} Result: Found {count} tweets.", flush=True)
                 scan_summary.append(f"• Q{idx}: {count} tweets")
 
                 for tweet in tweets[:6]:
@@ -211,15 +230,17 @@ async def main():
 
             except Exception as qe:
                 print(f"Search query error: {qe}", flush=True)
+                scan_summary.append(f"• Q{idx}: error")
                 continue
+
+            await asyncio.sleep(random.uniform(2, 4))
 
         await browser.close()
 
-    # Scan Complete Summary to Discord Mobile
     summary_text = "\n".join(scan_summary)
     send_discord_msg(
         "📊 SCAN COMPLETE (24/7 Cloud Report)",
-        f"Round Mukammal!\n\n**Categories Scanned:**\n{summary_text}\n\n**Total Paying Buyers Pushed:** {total_qualified}\n*Agla scan 15 minute baad khud hoga.*",
+        f"Round Mukammal!\n\n**Categories Scanned:**\n{summary_text}\n\n**Total Qualified Buyers:** {total_qualified}\n*Agla scan 15 minute baad khud hoga.*",
         color=5763719 if total_qualified > 0 else 9807270
     )
     print("Scan finished successfully!", flush=True)
