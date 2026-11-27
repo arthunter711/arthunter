@@ -8,7 +8,7 @@ from playwright.async_api import async_playwright
 
 DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK")
 GEMINI_API_KEY = os.environ.get("GEMINI_KEY")
-AUTH_TOKEN = os.environ.get("TWITTER_AUTH_TOKEN")
+AUTH_TOKEN = os.environ.get("6d3b8b1d7dbe1780c8e2aea9e1c7e8af502892b6")
 
 SEARCH_QUERIES = [
     '#有償依頼 (イラスト OR 絵師様) 探してます -filter:replies',
