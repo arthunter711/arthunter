@@ -10,29 +10,29 @@ from playwright.async_api import async_playwright
 DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK") or "https://discord.com/api/webhooks/1575592184730746890/Z4aIK0N9Afj2fSthkNRkAXFYTgix-UuvPscLNvb2sn31EDIBsp_iwFrW_g1kzNJY_U4d"
 GEMINI_API_KEY = os.environ.get("GEMINI_KEY")
 
-# Hardcoded Twitter Unlocked Tokens
 AUTH_TOKEN = "6d3b8b1d7dbe1780c8e2aea9e1c7e8af502892b6"
 CT0_TOKEN = "44cbb370ed7fa1c0376ffbbc5bf29854471f65f8c15ffe3f8cfe7da75dfc4b5e9724822af017ccafe9d753fc9c3dfac028236beece5d6abd697b434df19e9821c0f6fd9f6c294a3ad29fd066149846fe"
 
+# High-converting real buyer keywords in Japan & Global
 SEARCH_QUERIES = [
-    # 1. Anime Art & General Illustrations (厚塗り / キャラ絵)
-    '#有償依頼 (イラスト OR 絵師様) 探してます -filter:replies',
+    # 1. Japan Illustrator Hiring (Universal #1 client tag)
+    '絵師募集 OR 絵師様募集',
     
-    # 2. VTuber Design & Tachi-e (立ち絵 / キャラデザ)
-    '立ち絵 依頼 募集 (VTuber OR 歌い手) -filter:replies',
+    # 2. General Art Commission Hiring
+    'イラスト 依頼 募集',
     
-    # 3. Live2D Model & Rigging (モデリング)
-    'Live2D (依頼 OR 募集 OR モデラー) -filter:replies',
+    # 3. MV Illustration & Video Editing (動画師)
+    'MV制作 募集 OR 動画師 募集',
     
-    # 4. MV Illustration & Video Editing / MV Clips (動画師 / MV制作)
-    '(MVイラスト OR 動画師 OR MV制作) 依頼 募集 -filter:replies',
+    # 4. VTuber Design & Tachi-e
+    'VTuber 立ち絵 依頼 募集',
     
-    # 5. SD Chibi & Icons (ミニキャラ / グッズ)
-    '(SDキャラ OR ミニキャラ OR アイコン) 有償依頼 探してます -filter:replies',
+    # 5. Live2D Model & Rigging
+    'Live2D 依頼 募集',
     
-    # 6. Global English VTuber, MV & Video Editor Leads
-    'looking for vtuber artist commission -filter:replies',
-    'looking for mv artist OR video editor commission -filter:replies'
+    # 6. Global English Commission Leads
+    'looking for artist commission vtuber',
+    'looking for mv artist commission'
 ]
 
 SEEN_FILE = "seen_leads.json"
@@ -121,10 +121,11 @@ def evaluate_and_generate_pitch(tweet_text):
         return {"is_client": False}
 
 async def main():
-    print("🚀 Cloud Hunter Starting with Full Auth (auth_token + ct0)...", flush=True)
+    print("🚀 Cloud Hunter Active with Full Session...", flush=True)
 
     seen_leads = load_seen()
     scan_summary = []
+    screen_diagnostics = []
     total_qualified = 0
 
     async with async_playwright() as p:
@@ -144,48 +145,54 @@ async def main():
         )
         await context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
 
-        # Inject Both Auth Cookies
-        cookies_payload = [
+        # Set Cookies
+        await context.add_cookies([
             {"name": "auth_token", "value": AUTH_TOKEN, "domain": ".x.com", "path": "/", "secure": True},
             {"name": "ct0", "value": CT0_TOKEN, "domain": ".x.com", "path": "/", "secure": True},
             {"name": "auth_token", "value": AUTH_TOKEN, "domain": ".twitter.com", "path": "/", "secure": True},
             {"name": "ct0", "value": CT0_TOKEN, "domain": ".twitter.com", "path": "/", "secure": True}
-        ]
-        await context.add_cookies(cookies_payload)
-        print("Both cookies injected successfully!", flush=True)
+        ])
 
         page = await context.new_page()
 
-        # Twitter Home Handshake
+        # Home handshake
         try:
             await page.goto("https://x.com/home", wait_until="domcontentloaded", timeout=20000)
-            await asyncio.sleep(4)
-            print(f"Home URL reached: {page.url}", flush=True)
-        except Exception as he:
-            print(f"Home handshake note: {he}", flush=True)
+            await asyncio.sleep(3)
+        except Exception:
+            pass
 
         for idx, query in enumerate(SEARCH_QUERIES, 1):
             encoded_query = urllib.parse.quote(query)
             search_url = f"https://x.com/search?q={encoded_query}&f=live"
-            print(f"Searching Q{idx}: {query}", flush=True)
+            print(f"Scanning Q{idx}: {query}", flush=True)
 
             try:
                 await page.goto(search_url, wait_until="domcontentloaded", timeout=25000)
-                await asyncio.sleep(5)
-
+                
+                # Smart wait for tweets to render
                 try:
-                    await page.wait_for_selector('article[data-testid="tweet"]', timeout=6000)
+                    await page.wait_for_selector('article[data-testid="tweet"]', timeout=8000)
                 except:
                     pass
 
-                # Scroll down slightly to trigger loading
-                await page.evaluate("window.scrollBy(0, 700)")
+                # Scroll down to trigger GraphQL load
+                await page.evaluate("window.scrollBy(0, 800)")
                 await asyncio.sleep(2)
 
                 tweets = await page.locator('article[data-testid="tweet"]').all()
                 count = len(tweets)
-                print(f"Q{idx} Result: Found {count} tweets.", flush=True)
+                print(f"Q{idx} Result: {count} tweets found.", flush=True)
                 scan_summary.append(f"• Q{idx}: {count} tweets")
+
+                # Diagnostic capture if 0
+                if count == 0 and len(screen_diagnostics) < 1:
+                    try:
+                        page_text = await page.locator("body").inner_text()
+                        cleaned_snippet = " ".join(page_text.split()[:25])
+                        screen_diagnostics.append(f"Q{idx} Screen: {cleaned_snippet}")
+                    except:
+                        pass
 
                 for tweet in tweets[:6]:
                     try:
@@ -205,7 +212,7 @@ async def main():
                         lead_eval = evaluate_and_generate_pitch(tweet_text)
                         if lead_eval.get("is_client") is True:
                             total_qualified += 1
-                            print(f"BUYER FOUND: {tweet_url}", flush=True)
+                            print(f"✨ BUYER FOUND: {tweet_url}", flush=True)
                             fields = [
                                 {"name": "Original Tweet", "value": f"```{tweet_text[:300]}...```" if len(tweet_text) > 300 else f"```{tweet_text}```", "inline": False},
                                 {"name": "READY-TO-USE SCRIPT (Copy-Paste)", "value": f"```\n{lead_eval.get('outreach_script', '')}\n```", "inline": False},
@@ -229,7 +236,7 @@ async def main():
                         continue
 
             except Exception as qe:
-                print(f"Search query error: {qe}", flush=True)
+                print(f"Error on Q{idx}: {qe}", flush=True)
                 scan_summary.append(f"• Q{idx}: error")
                 continue
 
@@ -238,9 +245,11 @@ async def main():
         await browser.close()
 
     summary_text = "\n".join(scan_summary)
+    diag_text = f"\n\n🔍 Note: {screen_diagnostics[0]}" if screen_diagnostics and total_qualified == 0 else ""
+
     send_discord_msg(
         "📊 SCAN COMPLETE (24/7 Cloud Report)",
-        f"Round Mukammal!\n\n**Categories Scanned:**\n{summary_text}\n\n**Total Qualified Buyers:** {total_qualified}\n*Agla scan 15 minute baad khud hoga.*",
+        f"Round Mukammal!\n\n**Categories Scanned:**\n{summary_text}\n\n**Total Qualified Buyers:** {total_qualified}{diag_text}\n*Agla scan 15 minute baad khud hoga.*",
         color=5763719 if total_qualified > 0 else 9807270
     )
     print("Scan finished successfully!", flush=True)
