@@ -1,9 +1,12 @@
-name: 24/7 Art Lead Hunter
+name: Art Lead Hunter
 
 on:
   schedule:
-    - cron: '*/15 * * * *'  # Har 15 minute baad khud chalega
-  workflow_dispatch:        # Manual button se bhi chal sakta hai
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   hunt:
@@ -20,7 +23,7 @@ jobs:
       - name: Install Dependencies
         run: |
           pip install playwright requests
-          playwright install chromium
+          playwright install --with-deps chromium
 
       - name: Run Lead Hunter
         env:
