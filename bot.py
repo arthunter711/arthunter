@@ -3,31 +3,19 @@ import asyncio
 import json
 import os
 import urllib.parse
-import traceback
 import requests
 from playwright.async_api import async_playwright
 
-DISCORD_WEBHOOK_URL = os.environ.get("https://discord.com/api/webhooks/1575592184730746890/Z4aIK0N9Afj2fSthkNRkAXFYTgix-UuvPscLNvb2sn31EDIBsp_iwFrW_g1kzNJY_U4d")
+DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK")
 GEMINI_API_KEY = os.environ.get("GEMINI_KEY")
 AUTH_TOKEN = os.environ.get("5bccd130f3249bf4994c8981cf96722d5ad11fcc")
 
 SEARCH_QUERIES = [
-    # 1. Anime Art & General Illustrations
     '#有償依頼 (イラスト OR 絵師様) 探してます -filter:replies',
-    
-    # 2. VTuber Design & Tachi-e
     '立ち絵 依頼 募集 (VTuber OR 歌い手) -filter:replies',
-    
-    # 3. Live2D Model & Rigging
     'Live2D (依頼 OR 募集 OR モデラー) -filter:replies',
-    
-    # 4. MV Illustration & Video Editing / MV Clips
     '(MVイラスト OR 動画師 OR MV制作) 依頼 募集 -filter:replies',
-    
-    # 5. SD Chibi & Icons
     '(SDキャラ OR ミニキャラ OR アイコン) 有償依頼 探してます -filter:replies',
-    
-    # 6. Global English VTuber, MV & Video Editor Leads
     'looking for vtuber artist commission -filter:replies',
     'looking for mv artist OR video editor commission -filter:replies'
 ]
@@ -36,13 +24,13 @@ SEEN_FILE = "seen_leads.json"
 
 def send_discord_msg(title, description, color=5763719, fields=None, url=None):
     if not DISCORD_WEBHOOK_URL:
-        print("Webhook URL missing!")
+        print("Webhook missing!")
         return
     embed = {
         "title": title,
         "description": description,
         "color": color,
-        "footer": {"text": "Aonagi Rei Studio • Cloud Hunter"}
+        "footer": {"text": "Aonagi Rei Studio - Cloud Hunter"}
     }
     if url:
         embed["url"] = url
@@ -89,11 +77,11 @@ def evaluate_and_generate_pitch(tweet_text):
 
     Criteria:
     1. Is this a REAL paying client looking to hire/commission an artist, Live2D rigger, or video editor?
-    (Reject artists promoting their work, portfolio RTs, giveaways, and free requests).
+    (Reject artists promoting their work, giveaways, RT bots, and free requests).
     If NO, output strictly: {{"is_client": false}}
 
     2. If YES, generate:
-    - "lead_type": Exact Category (e.g. VTuber Live2D, MV Illustration, Video Editing / 動画師, Chibi/SD, Character Tachi-e)
+    - "lead_type": Exact Category (e.g. VTuber Live2D, MV Illustration, Video Editing, Chibi/SD, Character Tachi-e)
     - "outreach_script": EXACTLY 3 to 4 lines maximum polite pitch.
         - Japanese: Professional Studio Keigo, sign off with '青凪レイ (Aonagi Rei)'. Mention fast delivery / high quality.
         - English: Professional studio pitch, sign off with 'Rei / Studio LumiAtelier'.
@@ -118,13 +106,12 @@ def evaluate_and_generate_pitch(tweet_text):
     except:
         return {"is_client": False}
 
-async def run_bot():
-    print("🚀 Cloud Hunter Starting...", flush=True)
+async def main():
+    print("Cloud Hunter Starting...", flush=True)
 
-    # Initial start ping
     send_discord_msg(
-        "🟢 CLOUD HUNTER ONLINE & HUNTING!",
-        "Bot is now scanning Twitter for paying clients across VTuber, MV Art, Video Editing, Live2D, and Anime Illustrations!"
+        "GREEN ALERT: CLOUD HUNTER ACTIVE!",
+        "Bot is now scanning Twitter across VTuber, MV Art, Video Editing, Live2D, and Anime Illustrations!"
     )
 
     seen_leads = load_seen()
@@ -149,7 +136,6 @@ async def run_bot():
                 await context.add_cookies([
                     {"name": "auth_token", "value": token_clean, "domain": ".x.com", "path": "/"}
                 ])
-                print("Cookie added successfully.", flush=True)
             except Exception as ce:
                 print(f"Cookie warning: {ce}", flush=True)
 
@@ -184,7 +170,7 @@ async def run_bot():
 
                         lead_eval = evaluate_and_generate_pitch(tweet_text)
                         if lead_eval.get("is_client") is True:
-                            print(f"✨ BUYER FOUND: {tweet_url}", flush=True)
+                            print(f"BUYER FOUND: {tweet_url}", flush=True)
                             fields = [
                                 {"name": "Original Tweet", "value": f"```{tweet_text[:300]}...```" if len(tweet_text) > 300 else f"```{tweet_text}```", "inline": False},
                                 {"name": "READY-TO-USE SCRIPT (Copy-Paste)", "value": f"```\n{lead_eval.get('outreach_script', '')}\n```", "inline": False},
@@ -192,7 +178,7 @@ async def run_bot():
                                 {"name": "Action Link", "value": f"[Click here to Open Tweet]({tweet_url})", "inline": False}
                             ]
                             send_discord_msg(
-                                f"🎯 NEW LEAD: {lead_eval.get('lead_type', 'Art Request')}",
+                                f"TARGET LEAD: {lead_eval.get('lead_type', 'Art Request')}",
                                 "Naya paying buyer mil gaya hai! Script copy karke reply karein:",
                                 color=3447003,
                                 fields=fields,
@@ -204,8 +190,7 @@ async def run_bot():
                             seen_leads.add(tweet_id)
                             save_seen(seen_leads)
 
-                    except Exception as te:
-                        # Individual tweet detachment ignore
+                    except Exception:
                         continue
 
             except Exception as qe:
@@ -214,14 +199,6 @@ async def run_bot():
 
         await browser.close()
         print("Scan finished successfully!", flush=True)
-
-async def main():
-    try:
-        await run_bot()
-    except Exception as e:
-        err_msg = traceback.format_exc()
-        print(f"FATAL ERROR: {err_msg}", flush=True)
-        send_discord_msg("⚠️ BOT DIAGNOSTIC ALERT", f"Bot encountered an error:\n```{err_msg[:1000]}```", color=15158332)
 
 if __name__ == "__main__":
     asyncio.run(main())
