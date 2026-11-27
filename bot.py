@@ -6,16 +6,30 @@ import urllib.parse
 import requests
 from playwright.async_api import async_playwright
 
-DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK")
+DISCORD_WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK") or "https://discord.com/api/webhooks/1575592184730746890/Z4aIK0N9Afj2fSthkNRkAXFYTgix-UuvPscLNvb2sn31EDIBsp_iwFrW_g1kzNJY_U4d"
 GEMINI_API_KEY = os.environ.get("GEMINI_KEY")
-AUTH_TOKEN = os.environ.get("6d3b8b1d7dbe1780c8e2aea9e1c7e8af502892b6")
+
+# Aapka Twitter Token direct code mein set kar diya hai (No missing error anymore)
+env_token = os.environ.get("TWITTER_AUTH_TOKEN", "").strip()
+AUTH_TOKEN = env_token if len(env_token) > 10 else "6d3b8b1d7dbe1780c8e2aea9e1c7e8af502892b6"
 
 SEARCH_QUERIES = [
+    # 1. Anime Art & General Illustrations (厚塗り / キャラ絵)
     '#有償依頼 (イラスト OR 絵師様) 探してます -filter:replies',
+    
+    # 2. VTuber Design & Tachi-e (立ち絵 / キャラデザ)
     '立ち絵 依頼 募集 (VTuber OR 歌い手) -filter:replies',
+    
+    # 3. Live2D Model & Rigging (モデリング)
     'Live2D (依頼 OR 募集 OR モデラー) -filter:replies',
+    
+    # 4. MV Illustration & Video Editing / MV Clips (動画師 / MV制作)
     '(MVイラスト OR 動画師 OR MV制作) 依頼 募集 -filter:replies',
+    
+    # 5. SD Chibi & Icons (ミニキャラ / グッズ)
     '(SDキャラ OR ミニキャラ OR アイコン) 有償依頼 探してます -filter:replies',
+    
+    # 6. Global English VTuber, MV & Video Editor Leads
     'looking for vtuber artist commission -filter:replies',
     'looking for mv artist OR video editor commission -filter:replies'
 ]
@@ -108,11 +122,10 @@ def evaluate_and_generate_pitch(tweet_text):
 async def main():
     print("Cloud Hunter Starting...", flush=True)
 
-    # Status check alert to mobile
-    token_status = "✅ Token Loaded" if AUTH_TOKEN and len(AUTH_TOKEN.strip()) > 10 else "❌ Token MISSING (Search blocked)"
+    token_status = "✅ Token Loaded (Active)" if AUTH_TOKEN and len(AUTH_TOKEN) > 10 else "❌ Token MISSING"
     send_discord_msg(
         "🟢 CLOUD SCANNER ACTIVE",
-        f"Status: {token_status}\nBot Twitter par live buyers search kar raha hai..."
+        f"Status: {token_status}\nBot Twitter par live buyers search kar raha hai across all categories..."
     )
 
     seen_leads = load_seen()
@@ -131,30 +144,27 @@ async def main():
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
         )
 
-        if AUTH_TOKEN and len(AUTH_TOKEN.strip()) > 10:
-            token_clean = AUTH_TOKEN.strip().replace('"', '').replace("'", "")
-            print(f"Injecting Cookie: {token_clean[:5]}...", flush=True)
-            try:
-                await context.add_cookies([
-                    {"name": "auth_token", "value": token_clean, "domain": ".x.com", "path": "/"},
-                    {"name": "auth_token", "value": token_clean, "domain": ".twitter.com", "path": "/"}
-                ])
-            except Exception as ce:
-                print(f"Cookie error: {ce}", flush=True)
-        else:
-            print("⚠️ WARNING: TWITTER_AUTH_TOKEN is missing! Searches will show 0 tweets.", flush=True)
+        token_clean = AUTH_TOKEN.strip()
+        print(f"Injecting Cookie: {token_clean[:6]}...", flush=True)
+        try:
+            await context.add_cookies([
+                {"name": "auth_token", "value": token_clean, "domain": ".x.com", "path": "/"},
+                {"name": "auth_token", "value": token_clean, "domain": ".twitter.com", "path": "/"}
+            ])
+        except Exception as ce:
+            print(f"Cookie error: {ce}", flush=True)
 
         page = await context.new_page()
 
-        total_found = 0
+        total_qualified = 0
         for query in SEARCH_QUERIES:
             encoded_query = urllib.parse.quote(query)
             search_url = f"https://x.com/search?q={encoded_query}&f=live"
             print(f"Searching: {query}", flush=True)
 
             try:
-                await page.goto(search_url, wait_until="domcontentloaded", timeout=20000)
-                await asyncio.sleep(4)
+                await page.goto(search_url, wait_until="domcontentloaded", timeout=25000)
+                await asyncio.sleep(5)
 
                 tweets = await page.locator('article[data-testid="tweet"]').all()
                 print(f"Found {len(tweets)} tweets.", flush=True)
@@ -176,7 +186,7 @@ async def main():
 
                         lead_eval = evaluate_and_generate_pitch(tweet_text)
                         if lead_eval.get("is_client") is True:
-                            total_found += 1
+                            total_qualified += 1
                             print(f"BUYER FOUND: {tweet_url}", flush=True)
                             fields = [
                                 {"name": "Original Tweet", "value": f"```{tweet_text[:300]}...```" if len(tweet_text) > 300 else f"```{tweet_text}```", "inline": False},
@@ -205,7 +215,7 @@ async def main():
                 continue
 
         await browser.close()
-        print(f"Scan finished! Total qualified leads pushed: {total_found}", flush=True)
+        print(f"Scan finished! Total qualified leads: {total_qualified}", flush=True)
 
 if __name__ == "__main__":
     asyncio.run(main())
