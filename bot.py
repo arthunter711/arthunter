@@ -2,19 +2,20 @@
 import os
 import json
 import time
+import re
 import urllib.parse
 import requests
 from playwright.sync_api import sync_playwright
 
-# ================= CONFIGURATION VIA GITHUB SECRETS =================
+# ================= CONFIGURATION =================
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK", "")
 GEMINI_KEY = os.environ.get("GEMINI_KEY", "")
 
 SEARCH_QUERIES = [
     {"category": "🎨 General Art (絵師募集)", "query": "絵師募集", "lang": "ja"},
     {"category": "💼 Art Commission (イラスト依頼)", "query": "イラスト 依頼 募集", "lang": "ja"},
-    {"category": "🎬 MV & Video (動画師・MV制作)", "query": "MV制作 募集 OR 動画師 募集", "lang": "ja"},
-    {"category": "🌟 VTuber Character (立ち絵依頼)", "query": "VTuber 立ち絵 依頼 募集", "lang": "ja"},
+    {"category": "🎬 MV & Video (動画師・MV制作)", "query": "動画師 募集 OR MV制作 募集", "lang": "ja"},
+    {"category": "🌟 VTuber Character (立ち絵依頼)", "query": "VTuber 立ち絵 募集", "lang": "ja"},
     {"category": "🎭 Live2D Model (Live2D依頼)", "query": "Live2D 依頼 募集", "lang": "ja"},
     {"category": "🌍 Global VTuber Commission", "query": "looking for artist commission vtuber", "lang": "en"},
     {"category": "🌍 Global MV Commission", "query": "looking for mv artist commission", "lang": "en"}
@@ -101,7 +102,7 @@ def evaluate_with_gemini(tweet_text, lang):
     return is_b, "Client seeking creative services.", "ご連絡ありがとうございます。制作可能です。"
 
 def run_hunter():
-    print("Starting Cloud Lead Hunter via Realtime Stream...")
+    print("Starting Cloud Lead Hunter via Yahoo Realtime Stream...")
     seen = load_seen()
     found_leads = []
     scanned_stats = []
@@ -109,7 +110,12 @@ def run_hunter():
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True,
-            args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
+            args=[
+                "--no-sandbox",
+                "--disable-setuid-sandbox",
+                "--disable-dev-shm-usage",
+                "--window-size=1920,1080"
+            ]
         )
         context = browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -123,42 +129,76 @@ def run_hunter():
             lang = item["lang"]
             encoded_q = urllib.parse.quote(q)
             
-            # Official Live Twitter Realtime Search Index (No Cloudflare Block)
             stream_url = f"https://search.yahoo.co.jp/realtime/search?p={encoded_q}&ei=UTF-8"
 
             print(f"Scanning [{idx+1}/{len(SEARCH_QUERIES)}]: {cat_name}")
             tweets_found_in_cat = 0
 
             try:
-                page.goto(stream_url, timeout=25000, wait_until="domcontentloaded")
+                page.goto(stream_url, timeout=30000, wait_until="networkidle")
                 time.sleep(3)
 
-                # Extract live tweets and direct X/Twitter status URLs
-                extracted_data = page.evaluate("""
+                # Scroll down slightly to trigger React rendering
+                page.mouse.wheel(0, 1000)
+                time.sleep(2)
+
+                # Extract Tweet containers directly from Yahoo Realtime DOM
+                extracted = page.evaluate("""
                     () => {
-                        const items = [];
-                        const links = Array.from(document.querySelectorAll('a[href*="twitter.com/"], a[href*="x.com/"]'));
-                        for (const link of links) {
-                            const href = link.href;
-                            if (!href.includes('/status/')) continue;
+                        const results = [];
+                        // Find all tweet elements by matching Yahoo's Tweet classes or article tags
+                        const tweetCards = document.querySelectorAll('div[class*="Tweet_tweet"], div[class*="Tweet_body"], section article, ul li');
+                        
+                        for (const card of tweetCards) {
+                            // Extract all links inside this card
+                            const links = Array.from(card.querySelectorAll('a'));
+                            let tweetUrl = '';
                             
-                            let parent = link.closest('li') || link.closest('article') || link.closest('div[class*="Tweet"]') || link.parentElement.parentElement;
-                            const text = parent ? parent.innerText : '';
-                            if (text.length > 25) {
-                                items.push({ href: href, text: text });
+                            for (const a of links) {
+                                const href = a.href || '';
+                                if ((href.includes('twitter.com/') || href.includes('x.com/')) && href.includes('/status/')) {
+                                    tweetUrl = href;
+                                    break;
+                                }
+                            }
+                            
+                            // If direct tweet URL found, grab the text
+                            if (tweetUrl) {
+                                const text = card.innerText || '';
+                                if (text.length > 20) {
+                                    results.push({ url: tweetUrl, text: text });
+                                }
                             }
                         }
-                        return items;
+                        
+                        // Fallback: search whole document anchors if cards didn't catch
+                        if (results.length === 0) {
+                            const allAnchors = document.querySelectorAll('a[href*="/status/"]');
+                            for (const a of allAnchors) {
+                                const href = a.href;
+                                if (href.includes('twitter.com/') || href.includes('x.com/')) {
+                                    let p = a.parentElement;
+                                    for (let i = 0; i < 4; i++) {
+                                        if (p && p.innerText && p.innerText.length > 30) {
+                                            results.push({ url: href, text: p.innerText });
+                                            break;
+                                        }
+                                        if (p) p = p.parentElement;
+                                    }
+                                }
+                            }
+                        }
+                        return results;
                     }
                 """)
 
                 unique_tweets = {}
-                for item_data in extracted_data:
-                    tweet_url = item_data["href"]
-                    clean_url = tweet_url.replace("twitter.com", "x.com").split("?")[0]
+                for t in extracted:
+                    raw_url = t["url"]
+                    clean_url = raw_url.replace("twitter.com", "x.com").split("?")[0]
                     t_id = clean_url.split("/")[-1]
-                    if t_id and t_id not in unique_tweets:
-                        unique_tweets[t_id] = {"url": clean_url, "text": item_data["text"]}
+                    if t_id and t_id.isdigit() and t_id not in unique_tweets:
+                        unique_tweets[t_id] = {"url": clean_url, "text": t["text"]}
 
                 tweets_found_in_cat = len(unique_tweets)
 
@@ -169,12 +209,14 @@ def run_hunter():
                     seen.add(t_id)
                     raw_text = t_info["text"]
 
-                    lines = [l.strip() for l in raw_text.split("\n") if l.strip() and not l.startswith("ID:") and not l.startswith("http")]
+                    # Clean Yahoo formatting lines
+                    lines = [l.strip() for l in raw_text.split("\n") if l.strip() and not l.startswith("http") and not l.startswith("ID:")]
                     cleaned_text = " ".join(lines[:4])
 
                     if len(cleaned_text) < 15:
                         continue
 
+                    # AI Evaluation
                     is_buyer, reason, pitch = evaluate_with_gemini(cleaned_text, lang)
 
                     if is_buyer:
