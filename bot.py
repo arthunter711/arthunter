@@ -10,20 +10,18 @@ from playwright.sync_api import sync_playwright
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK", "")
 GEMINI_KEY = os.environ.get("GEMINI_KEY", "")
 
-# 5 Japan Queries + 4 High-Intent US / Western Dollar Queries
 SEARCH_QUERIES = [
-    # 🇯🇵 JAPANESE CLIENTS (JPY)
+    # 🇯🇵 JAPANESE BUYERS (JPY)
     {"category": "🎨 Japan Art (絵師募集)", "query": "絵師募集 -受付中 -お仕事募集中 -無償企画 -無償依頼 -依頼募集中 -filter:replies", "lang": "ja"},
     {"category": "💼 Japan Commission (イラスト依頼)", "query": "イラスト 依頼 募集 -受付中 -お仕事募集中 -無償企画 -依頼募集中 -filter:replies", "lang": "ja"},
     {"category": "🎬 Japan MV & Video (動画師・MV制作)", "query": "動画師 募集 OR MV制作 募集 -受付中 -お仕事募集中 -依頼募集中 -filter:replies", "lang": "ja"},
     {"category": "🌟 Japan VTuber (立ち絵依頼)", "query": "VTuber 立ち絵 募集 -受付中 -お仕事募集中 -無償企画 -依頼募集中 -filter:replies", "lang": "ja"},
     {"category": "🎭 Japan Live2D (Live2D依頼)", "query": "Live2D 依頼 募集 -受付中 -お仕事募集中 -依頼募集中 -filter:replies", "lang": "ja"},
     
-    # 🇺🇸 US / WESTERN CLIENTS (USD $)
-    {"category": "🇺🇸 US VTuber & Anime Commission", "query": '"looking for an artist" vtuber OR anime -selling -open -filter:replies', "lang": "en"},
-    {"category": "🇺🇸 US Paying Art Commission (WTB)", "query": '"looking to commission" artist budget -selling -open -filter:replies', "lang": "en"},
-    {"category": "🇺🇸 US Hiring Artist / OC", "query": '"hiring an artist" commission anime -selling -open -filter:replies', "lang": "en"},
-    {"category": "🇺🇸 US MV & Video Commission", "query": '"looking for a video editor" OR "looking for mv artist" -filter:replies', "lang": "en"}
+    # 🇺🇸 US / WESTERN BUYERS (USD $)
+    {"category": "🇺🇸 US VTuber Commission", "query": "looking for vtuber artist commission", "lang": "en"},
+    {"category": "🇺🇸 US Art Commission (WTB)", "query": "looking to commission artist anime", "lang": "en"},
+    {"category": "🇺🇸 US MV & Video Commission", "query": "looking for mv artist commission OR looking for video editor", "lang": "en"}
 ]
 
 SEEN_FILE = "seen_leads.json"
@@ -55,28 +53,49 @@ def send_discord(content=None, embed=None):
         print(f"Discord error: {e}")
 
 def evaluate_with_gemini(tweet_text, lang):
-    # Reject artist promos / replies / spam
+    # Reject artist promos, showcase posts, replies, and price lists
     banned_keywords = [
-        "返信先:", "返信先：", "受付中", "ご依頼受付", "お仕事募集中", "お仕事募集",
-        "依頼募集中", "#依頼募集中", "依頼を募集", "依頼募集します", "依頼募集させて",
-        "ご依頼DM", "ご依頼はDM", "DMからお願いします", "無償企画", "無償イラスト",
-        "無償で", "参加方法：", "当選人数", "絵師募集ツイートから連絡失礼します",
+        # Competitor replies
+        "返信先:", "返信先：", "絵師募集ツイートから連絡失礼します",
+        # Artists selling services
+        "受付中", "ご依頼受付", "お仕事募集中", "お仕事募集", "依頼募集中", "#依頼募集中",
+        "依頼を募集", "依頼募集します", "依頼募集させて", "ご依頼dm", "ご依頼はdm", "dmからお願いします",
+        # Artists showcasing completed work or price tables (NOT buyers)
+        "描かせていただきました", "制作させていただきました", "お手伝いさせていただきました",
+        "ご依頼ありがとうございました", "ありがとうございました！", "実績公開", "料金表", "お品書き",
+        "skeb募集中", "作成しました",
+        # Free art spammers
+        "無償企画", "無償イラスト", "無償で", "参加方法：", "当選人数",
+        # Outside links
         "リットリンク", "lit.link", "skeb.jp", "coconala.com/services",
+        # English selling bans
         "commission open", "commissions open", "emergency commission", "[for hire]",
         "for hire", "opening commission", "portfolio showcase", "dm for prices"
     ]
     if any(b in tweet_text.lower() for b in banned_keywords):
         return False, "", ""
 
+    # Set language-specific defaults
+    if lang == "ja":
+        default_pitch = (
+            "初めまして、イラスト・映像制作を行っております。\n"
+            "ご提示の条件・世界観に合わせて高品質な作品を迅速に対応可能です。\n"
+            "詳細やお見積もりについて、ぜひDMにてお気軽にご相談いただけますと幸いです。"
+        )
+        default_reason = "Japan client ko creative artwork ya video production chahiye."
+        buyer_phrases = ["描いてくださる方", "作ってくださる方", "描いていただける", "探しています", "探してます", "お願いしたい", "依頼したい", "【急募】", "依頼先募集"]
+    else:
+        default_pitch = (
+            "Hello! I'd love to help you with this project.\n"
+            "I specialize in high-quality anime illustration with fast delivery.\n"
+            "Feel free to check my portfolio or DM me to discuss details!"
+        )
+        default_reason = "US/Global Client needs artwork or video creative production."
+        buyer_phrases = ["looking for", "hiring", "looking to commission", "wtb", "need an artist", "budget"]
+
     if not GEMINI_KEY:
-        if lang == "ja":
-            buyer_phrases = ["描いてくださる方", "作ってくださる方", "描いていただける", "探しています", "探してます", "お願いしたい", "依頼したい", "【急募】", "依頼先募集"]
-            is_buyer = any(k in tweet_text for k in buyer_phrases)
-            return is_buyer, "Japan client ko creative artwork ya production chahiye.", "初めまして、イラスト・MV制作を行っております。制作可能ですのでぜひDMにてお気軽にご相談ください。"
-        else:
-            buyer_phrases = ["looking for", "hiring", "looking to commission", "wtb", "need an artist", "budget"]
-            is_buyer = any(k in tweet_text.lower() for k in buyer_phrases)
-            return is_buyer, "US Client ko artwork ya creative project ke liye artist chahiye.", "Hello! I'd love to help you with this project. I specialize in high-quality anime illustration and character design with fast turnaround. Feel free to check my portfolio and DM me to discuss details!"
+        is_buyer = any(k in tweet_text.lower() for k in buyer_phrases)
+        return is_buyer, default_reason, default_pitch
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={GEMINI_KEY}"
     
@@ -85,14 +104,14 @@ def evaluate_with_gemini(tweet_text, lang):
             "Evaluate this Japanese tweet:\n"
             f"{tweet_text}\n\n"
             "Is this written by a PAYING BUYER/CLIENT looking to hire an artist, MV editor, or Live2D creator?\n"
-            "Strictly REJECT if it is an artist advertising services.\n"
+            "Strictly REJECT if it is an artist advertising services or showcasing completed work.\n"
             "Generate a polite 3-to-4 line Japanese Studio Keigo outreach reply.\n"
-            "IMPORTANT: Do NOT include any artist name or studio name (start with neutral Keigo like 初めまして、イラスト・MV制作を行っております). Strictly max 4 lines.\n"
+            "CRITICAL: The reply MUST BE IN JAPANESE. Do NOT include any artist name or studio name (neutral Keigo). Max 4 lines.\n"
             "Return JSON:\n"
             "{\n"
             '  "is_buyer": true/false,\n'
             '  "reason": "1 line explanation in Roman Urdu of what client needs",\n'
-            '  "pitch": "A polite 3-to-4 line neutral Japanese Keigo reply. Max 4 lines. No names."\n'
+            '  "pitch": "A polite 3-to-4 line neutral Japanese Keigo reply in JAPANESE. Max 4 lines. No names."\n'
             "}"
         )
     else:
@@ -102,12 +121,12 @@ def evaluate_with_gemini(tweet_text, lang):
             "Is this written by a PAYING BUYER looking to hire/commission an artist or video editor?\n"
             "Strictly REJECT if it is an artist promoting their own commissions or selling art.\n"
             "Generate a punchy, professional 3-line English outreach reply.\n"
-            "IMPORTANT: Do NOT include any personal or studio name so it can be sent from any account. Strictly max 3 lines.\n"
+            "CRITICAL: The reply MUST BE IN ENGLISH. Do NOT include any personal or studio name. Max 3 lines.\n"
             "Return JSON:\n"
             "{\n"
             '  "is_buyer": true/false,\n'
             '  "reason": "1 line explanation in Roman Urdu of what client needs and budget if mentioned",\n'
-            '  "pitch": "A punchy 3-line neutral English pitch. Max 3 lines. No names."\n'
+            '  "pitch": "A punchy 3-line neutral English pitch in ENGLISH. Max 3 lines. No names."\n'
             "}"
         )
 
@@ -118,14 +137,15 @@ def evaluate_with_gemini(tweet_text, lang):
             raw = data["candidates"][0]["content"]["parts"][0]["text"].strip()
             clean = raw.replace("```json", "").replace("```", "").strip()
             parsed = json.loads(clean)
-            return parsed.get("is_buyer", False), parsed.get("reason", ""), parsed.get("pitch", "")
+            return parsed.get("is_buyer", False), parsed.get("reason", default_reason), parsed.get("pitch", default_pitch)
     except Exception as e:
         print(f"Gemini API error: {e}")
 
-    return True, "Client looking for creative services.", "Hello! I would love to work on this. High-quality art with fast delivery. Feel free to DM me!"
+    is_buyer = any(k in tweet_text.lower() for k in buyer_phrases)
+    return is_buyer, default_reason, default_pitch
 
 def run_hunter():
-    print("Starting Global + Japan Lead Hunter...")
+    print("Starting Precision Lead Hunter...")
     seen = load_seen()
     found_leads = []
     scanned_stats = []
@@ -223,6 +243,7 @@ def run_hunter():
 
     for lead in found_leads:
         flag = "🇯🇵" if lead["lang"] == "ja" else "🇺🇸"
+        pitch_header = "💬 Ready-to-Send Japanese Pitch (Copy-Paste)" if lead["lang"] == "ja" else "💬 Ready-to-Send English Pitch (Copy-Paste)"
         embed = {
             "title": f"{flag} NEW HIGH-INTENT BUYER FOUND! [{lead['category']}]",
             "url": lead["link"],
@@ -239,7 +260,7 @@ def run_hunter():
                     "inline": False
                 },
                 {
-                    "name": "💬 Ready-to-Send Reply Pitch (Universal - Any Account)",
+                    "name": pitch_header,
                     "value": f"```{lead['pitch']}```",
                     "inline": False
                 },
@@ -250,7 +271,7 @@ def run_hunter():
                 }
             ],
             "footer": {
-                "text": "24/7 Universal Lead Hunter (Japan & USA)"
+                "text": "24/7 Precision Lead Hunter"
             }
         }
         send_discord(embed=embed)
