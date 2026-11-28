@@ -11,13 +11,11 @@ DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK", "")
 GEMINI_KEY = os.environ.get("GEMINI_KEY", "")
 
 SEARCH_QUERIES = [
-    {"category": "🎨 General Art (絵師募集)", "query": "絵師募集 -受付中 -お仕事募集中 -無償企画 -無償依頼", "lang": "ja", "source": "yahoo"},
-    {"category": "💼 Art Commission (イラスト依頼)", "query": "イラスト 依頼 募集 -受付中 -お仕事募集中 -無償企画", "lang": "ja", "source": "yahoo"},
-    {"category": "🎬 MV & Video (動画師・MV制作)", "query": "動画師 募集 OR MV制作 募集 -受付中 -お仕事募集中", "lang": "ja", "source": "yahoo"},
-    {"category": "🌟 VTuber Character (立ち絵依頼)", "query": "VTuber 立ち絵 募集 -受付中 -お仕事募集中 -無償企画", "lang": "ja", "source": "yahoo"},
-    {"category": "🎭 Live2D Model (Live2D依頼)", "query": "Live2D 依頼 募集 -受付中 -お仕事募集中", "lang": "ja", "source": "yahoo"},
-    {"category": "🌐 Facebook Global Art Commission", "query": 'site:facebook.com/groups "looking for artist" commission vtuber', "lang": "en", "source": "google"},
-    {"category": "🌐 Facebook Global MV Commission", "query": 'site:facebook.com/groups "hiring" video editor mv commission', "lang": "en", "source": "google"}
+    {"category": "🎨 General Art (絵師募集)", "query": "絵師募集 -受付中 -お仕事募集中 -無償企画 -無償依頼 -filter:replies", "lang": "ja"},
+    {"category": "💼 Art Commission (イラスト依頼)", "query": "イラスト 依頼 募集 -受付中 -お仕事募集中 -無償企画 -filter:replies", "lang": "ja"},
+    {"category": "🎬 MV & Video (動画師・MV制作)", "query": "動画師 募集 OR MV制作 募集 -受付中 -お仕事募集中 -filter:replies", "lang": "ja"},
+    {"category": "🌟 VTuber Character (立ち絵依頼)", "query": "VTuber 立ち絵 募集 -受付中 -お仕事募集中 -無償企画 -filter:replies", "lang": "ja"},
+    {"category": "🎭 Live2D Model (Live2D依頼)", "query": "Live2D 依頼 募集 -受付中 -お仕事募集中 -filter:replies", "lang": "ja"}
 ]
 
 SEEN_FILE = "seen_leads.json"
@@ -49,46 +47,31 @@ def send_discord(content=None, embed=None):
         print(f"Discord error: {e}")
 
 def evaluate_with_gemini(tweet_text, lang):
-    # Reject artist promos or free requests
-    banned = ["受付中", "ご依頼受付", "お仕事募集中", "無償企画", "無償イラスト", "無償で", "参加方法：", "当選人数"]
+    # Reject competitor artist replies, open commissions promo, free art spam
+    banned = ["返信先:", "返信先：", "受付中", "ご依頼受付", "お仕事募集中", "無償企画", "無償イラスト", "無償で", "参加方法：", "当選人数", "絵師募集ツイートから連絡失礼します"]
     if any(b in tweet_text for b in banned):
         return False, "", ""
 
     if not GEMINI_KEY:
-        is_buyer = any(k in tweet_text for k in ["募集", "探して", "お願いしたい", "依頼したい", "looking for", "hiring"])
-        return is_buyer, "Client ko creative artwork ya video production chahiye.", "初めまして、イラスト・MV制作を行っております。制作可能ですのでぜひDMにてお気軽にご相談ください。"
+        is_buyer = any(k in tweet_text for k in ["募集", "探して", "お願いしたい", "依頼したい", "急募"])
+        return is_buyer, "Client ko artwork ya creative production chahiye.", "初めまして、イラスト・MV制作を行っております。制作可能ですのでぜひDMにてお気軽にご相談ください。"
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={GEMINI_KEY}"
     
-    if lang == "ja":
-        prompt = (
-            "Evaluate this post:\n"
-            f"{tweet_text}\n\n"
-            "Is this written by a PAYING BUYER/CLIENT looking to hire an artist, MV editor, or Live2D creator?\n"
-            "REJECT if it is an artist promoting their open slots or requesting free art (無償).\n"
-            "Generate a polite 3-to-4 line Japanese Studio Keigo outreach reply.\n"
-            "IMPORTANT: Do NOT mention any specific artist name or studio name (start with 初めまして、イラスト・MV制作を行っております or similar neutral studio opening so it can be sent from any account). Strictly maximum 4 lines.\n"
-            "Return JSON in this exact structure:\n"
-            "{\n"
-            '  "is_buyer": true/false,\n'
-            '  "reason": "1 line explanation in Roman Urdu of what client needs",\n'
-            '  "pitch": "A polite 3-to-4 line neutral Japanese Keigo reply. Max 4 lines. No names."\n'
-            "}"
-        )
-    else:
-        prompt = (
-            "Evaluate this post:\n"
-            f"{tweet_text}\n\n"
-            "Is this written by a BUYER looking to hire an artist or video editor?\n"
-            "Generate a punchy 3-line English outreach reply.\n"
-            "IMPORTANT: Do NOT mention any specific studio name or personal name so it can be sent from any account. Strictly maximum 3 lines.\n"
-            "Return JSON in this exact structure:\n"
-            "{\n"
-            '  "is_buyer": true/false,\n'
-            '  "reason": "1 line explanation in Roman Urdu of what client needs",\n'
-            '  "pitch": "A punchy 3-line neutral English pitch. Max 3 lines. No names."\n'
-            "}"
-        )
+    prompt = (
+        "Evaluate this Japanese tweet:\n"
+        f"{tweet_text}\n\n"
+        "Is this written by a PAYING BUYER/CLIENT looking to hire an artist, MV editor, or Live2D creator?\n"
+        "Strictly REJECT if it is an artist advertising services or replying to someone else.\n"
+        "Generate a polite 3-to-4 line Japanese Studio Keigo outreach reply.\n"
+        "IMPORTANT: Do NOT include any artist name or studio name (start with neutral Keigo like 初めまして、イラスト・MV制作を行っております). Strictly max 4 lines.\n"
+        "Return JSON:\n"
+        "{\n"
+        '  "is_buyer": true/false,\n'
+        '  "reason": "1 line explanation in Roman Urdu of what client needs",\n'
+        '  "pitch": "A polite 3-to-4 line neutral Japanese Keigo reply. Max 4 lines. No names."\n'
+        "}"
+    )
 
     try:
         res = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=12)
@@ -104,7 +87,7 @@ def evaluate_with_gemini(tweet_text, lang):
     return True, "Client looking for creative services.", "初めまして、制作可能ですのでぜひDMにてお気軽にご相談ください。"
 
 def run_hunter():
-    print("Starting Cloud Lead Hunter...")
+    print("Starting Filtered Lead Hunter...")
     seen = load_seen()
     found_leads = []
     scanned_stats = []
@@ -124,13 +107,9 @@ def run_hunter():
             cat_name = item["category"]
             q = item["query"]
             lang = item["lang"]
-            src = item["source"]
             encoded_q = urllib.parse.quote(q)
             
-            if src == "yahoo":
-                search_url = f"https://search.yahoo.co.jp/realtime/search?p={encoded_q}&ei=UTF-8"
-            else:
-                search_url = f"https://www.google.com/search?q={encoded_q}&tbs=qdr:d"
+            search_url = f"https://search.yahoo.co.jp/realtime/search?p={encoded_q}&ei=UTF-8"
 
             print(f"Scanning [{idx+1}/{len(SEARCH_QUERIES)}]: {cat_name}")
             items_found = 0
@@ -139,42 +118,23 @@ def run_hunter():
                 page.goto(search_url, timeout=30000, wait_until="networkidle")
                 time.sleep(3)
 
-                if src == "yahoo":
-                    extracted = page.evaluate("""
-                        () => {
-                            const results = [];
-                            const tweetCards = document.querySelectorAll('div[class*="Tweet_tweet"], div[class*="Tweet_body"], section article, ul li');
-                            for (const card of tweetCards) {
-                                const links = Array.from(card.querySelectorAll('a'));
-                                for (const a of links) {
-                                    const href = a.href || '';
-                                    if ((href.includes('twitter.com/') || href.includes('x.com/')) && href.includes('/status/')) {
-                                        results.push({ url: href, text: card.innerText || '' });
-                                        break;
-                                    }
+                extracted = page.evaluate("""
+                    () => {
+                        const results = [];
+                        const tweetCards = document.querySelectorAll('div[class*="Tweet_tweet"], div[class*="Tweet_body"], section article, ul li');
+                        for (const card of tweetCards) {
+                            const links = Array.from(card.querySelectorAll('a'));
+                            for (const a of links) {
+                                const href = a.href || '';
+                                if ((href.includes('twitter.com/') || href.includes('x.com/')) && href.includes('/status/')) {
+                                    results.push({ url: href, text: card.innerText || '' });
+                                    break;
                                 }
                             }
-                            return results;
                         }
-                    """)
-                else:
-                    extracted = page.evaluate("""
-                        () => {
-                            const results = [];
-                            const anchors = document.querySelectorAll('a[href*="facebook.com/groups/"]');
-                            for (const a of anchors) {
-                                let p = a.parentElement;
-                                for (let i = 0; i < 4; i++) {
-                                    if (p && p.innerText && p.innerText.length > 40) {
-                                        results.push({ url: a.href, text: p.innerText });
-                                        break;
-                                    }
-                                    if (p) p = p.parentElement;
-                                }
-                            }
-                            return results;
-                        }
-                    """)
+                        return results;
+                    }
+                """)
 
                 unique_items = {}
                 for t in extracted:
@@ -197,6 +157,10 @@ def run_hunter():
                     cleaned_text = " ".join(lines[:4])
 
                     if len(cleaned_text) < 20:
+                        continue
+
+                    # Skip artist replies
+                    if cleaned_text.startswith("返信先") or "絵師募集ツイートから" in cleaned_text:
                         continue
 
                     is_buyer, reason, pitch = evaluate_with_gemini(cleaned_text, lang)
