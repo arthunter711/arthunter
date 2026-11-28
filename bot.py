@@ -137,7 +137,7 @@ def run_hunter():
         )
         context = browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            locale="ja-JP,en-US"
+            locale="ja-JP"
         )
         page = context.new_page()
 
