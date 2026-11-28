@@ -1,0 +1,40 @@
+name: 24/7 Web Client Hunter (@UMMEHIBATECH)
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  hunt:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: |
+          pip install playwright requests
+          playwright install --with-deps chromium
+
+      - name: Run Web Lead Hunter
+        env:
+          WEB_DISCORD_WEBHOOK: ${{ secrets.WEB_DISCORD_WEBHOOK }}
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+        run: python scraper.py
+
+      - name: Save Seen Leads History
+        run: |
+          git config --global user.name 'WebBot'
+          git config --global user.email 'bot@noreply.github.com'
+          git add seen_web_leads.json || true
+          git commit -m 'Update web leads' || true
+          git push || true
