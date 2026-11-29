@@ -1,172 +1,183 @@
-# -*- coding: utf-8 -*-
 import os
+import re
 import json
 import time
-import re
-import urllib.parse
+import random
 import requests
 from playwright.sync_api import sync_playwright
 
-WEB_DISCORD_WEBHOOK = os.environ.get("WEB_DISCORD_WEBHOOK", "")
-
-# High-Ticket Business Niches (Dubai, London, New York)
-MAPS_QUERIES = [
-    {"city": "Dubai 🇦🇪", "query": "dental clinic in dubai"},
-    {"city": "Dubai 🇦🇪", "query": "car repair in dubai"},
-    {"city": "Dubai 🇦🇪", "query": "luxury salon dubai"},
-    {"city": "London 🇬🇧", "query": "roofing contractors london"},
-    {"city": "New York 🇺🇸", "query": "cleaning services new york"}
-]
-
-TWITTER_WEB_QUERIES = [
-    {"category": "🐦 Twitter Web Client", "query": '"need a website" OR "looking for web developer" -selling'},
-    {"category": "🐦 Twitter Shopify/WP Client", "query": '"need a shopify developer" OR "need a wordpress website"'}
-]
-
-GLOBAL_HUBS = [
-    {"category": "💼 Global Hiring Hub (r/forhire)", "url": "https://www.reddit.com/r/forhire/new.json?limit=25"}
-]
-
+WEB_WEBHOOK = os.getenv("WEB_DISCORD_WEBHOOK")
 SEEN_FILE = "seen_web_leads.json"
+
+TARGET_QUERIES = [
+    # DUBAI HIGH TICKET
+    "Dental Clinic in Dubai",
+    "Aesthetic Clinic Dubai",
+    "Luxury Car Rental Dubai",
+    "Yacht Rental Dubai",
+    "Interior Design Studio Dubai",
+    "Real Estate Agency Business Bay Dubai",
+    "Cleaning Services Dubai Marina",
+    # UK HIGH TICKET
+    "Emergency Plumber London",
+    "Roofing Contractors London",
+    "Chauffeur Service London",
+    "Aesthetic Clinic Manchester",
+    # USA HIGH TICKET
+    "Med Spa Miami",
+    "Auto Detailing Los Angeles",
+    "Roofing Company Houston"
+]
 
 def load_seen():
     if os.path.exists(SEEN_FILE):
         try:
-            with open(SEEN_FILE, "r", encoding="utf-8") as f:
+            with open(SEEN_FILE, 'r', encoding='utf-8') as f:
                 return set(json.load(f))
-        except Exception:
+        except:
             return set()
     return set()
 
 def save_seen(seen_set):
-    with open(SEEN_FILE, "w", encoding="utf-8") as f:
+    with open(SEEN_FILE, 'w', encoding='utf-8') as f:
         json.dump(list(seen_set), f, ensure_ascii=False, indent=2)
 
-def send_discord(embed):
-    if not WEB_DISCORD_WEBHOOK or not WEB_DISCORD_WEBHOOK.startswith("http"):
+def clean_phone_for_wa(phone_str):
+    digits = re.sub(r'[^\d+]', '', phone_str)
+    if digits.startswith('+'):
+        return digits.replace('+', '')
+    if digits.startswith('00'):
+        return digits[2:]
+    return digits
+
+def send_discord(lead):
+    if not WEB_WEBHOOK:
+        print("[!] No WEB_DISCORD_WEBHOOK found.")
         return
+
+    wa_block = f"[Direct WhatsApp Chat](https://wa.me/{lead['wa_number']})" if lead['wa_number'] else "Check Maps Link for Direct Call"
+    
+    pitch = (
+        f"Hello {lead['name']} team! I noticed your Google business profile does not have an official website attached.\n"
+        f"At UMMEHIBA TECH, we build high-converting websites and 24/7 AI booking agents for local businesses that attract 3x more paying customers.\n"
+        f"Can I share a free custom mockup layout designed specifically for your brand?"
+    )
+
+    embed = {
+        "title": f"🚨 NEW WEB CLIENT LEAD! [{lead['city_tag']}]",
+        "color": 0x00FF88,
+        "fields": [
+            {"name": "🏢 Business Name", "value": lead['name'], "inline": False},
+            {"name": "📞 Contact / Phone", "value": lead['phone'] if lead['phone'] else "View on Google Maps listing", "inline": True},
+            {"name": "💬 1-Click WhatsApp Direct Chat", "value": wa_block, "inline": True},
+            {"name": "💡 Client Status (Roman Urdu)", "value": "Is business ka Google profile toh hai lekin official website nahi hai. Direct call ya WhatsApp par client close karein!", "inline": False},
+            {"name": "🎯 Ready-to-Send Outreach Pitch (@UMMEHIBATECH)", "value": f"```{pitch}```", "inline": False},
+            {"name": "📍 Google Maps Listing", "value": f"[View on Google Maps]({lead['link']})", "inline": False}
+        ],
+        "footer": {"text": "@UMMEHIBATECH • 24/7 Turbo Client Hunter"}
+    }
+
     try:
-        requests.post(WEB_DISCORD_WEBHOOK, json={"embeds": [embed]}, timeout=10)
+        requests.post(WEB_WEBHOOK, json={"embeds": [embed]}, timeout=15)
+        print(f"[+] Sent lead to Discord: {lead['name']}")
     except Exception as e:
-        print(f"Discord error: {e}")
+        print(f"[!] Webhook error: {e}")
 
-def run_all_hunters():
-    print("Starting Precision Omni-Channel Web Hunter for @UMMEHIBATECH...")
+def scrape_google_maps():
     seen = load_seen()
-    found_leads = []
+    total_found = 0
+    
+    # Har run me randomly 3 mukhtalif lucrative categories chuno
+    selected_queries = random.sample(TARGET_QUERIES, 3)
 
-    # ================= 1. GOOGLE MAPS PRECISION EXTRACTOR =================
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-setuid-sandbox"])
+        browser = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-setuid-sandbox'])
         context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
             locale="en-US"
         )
         page = context.new_page()
 
-        for target in MAPS_QUERIES:
-            city = target["city"]
-            q = target["query"]
-            maps_url = f"https://www.google.com/maps/search/{urllib.parse.quote(q)}"
-            print(f"Maps Scan: {q}")
-
+        for query in selected_queries:
+            print(f"\n[*] Hunting niche: {query}")
             try:
-                page.goto(maps_url, timeout=30000, wait_until="domcontentloaded")
-                time.sleep(3)
+                city_tag = "Dubai 🇦🇪" if "Dubai" in query else ("UK 🇬🇧" if any(u in query for u in ["London", "Manchester"]) else "USA 🇺🇸")
+                url = f"https://www.google.com/maps/search/{query.replace(' ', '+')}"
+                page.goto(url, timeout=45000, wait_until="domcontentloaded")
+                time.sleep(5)
 
-                results_pane = page.locator('div[role="feed"]')
-                if results_pane.count() > 0:
-                    for _ in range(3):
-                        results_pane.evaluate("el => el.scrollTop += 1200")
-                        time.sleep(1.5)
+                # Scroll down to load 15-20 results
+                for _ in range(4):
+                    page.mouse.wheel(0, 3000)
+                    time.sleep(2)
 
-                cards = page.locator('div[role="article"]').all()
-                for card in cards[:10]:
+                cards = page.query_selector_all('div[role="feed"] > div > div[role="article"]')
+                if not cards:
+                    cards = page.query_selector_all('a[href*="/maps/place/"]')
+
+                print(f"[+] Found {len(cards)} raw listings for {query}")
+
+                for card in cards:
                     try:
-                        raw_text = card.inner_text()
-                        lines = [l.strip() for l in raw_text.split("\n") if l.strip()]
-                        if not lines:
-                            continue
-                        name = lines[0]
-                        if name in seen:
+                        text_content = card.inner_text()
+                        
+                        # Website wale ko filter karo (Hame sirf bina website wale chahiye)
+                        if "Website" in text_content or "Directions" not in text_content:
                             continue
 
-                        website_btn = card.locator('a[aria-label*="website"], a[data-value="Website"]')
-                        if website_btn.count() == 0:
-                            seen.add(name)
-                            card_link = card.locator("a").first.get_attribute("href") or ""
-                            
-                            # Clean Phone Number with Regex
-                            phone = "View on Google Maps listing"
-                            clean_phone = ""
-                            phone_matches = re.findall(r'(\+?\d[\d\s\-]{7,}\d)', raw_text)
-                            for pm in phone_matches:
-                                digits = "".join(filter(str.isdigit, pm))
-                                if len(digits) >= 8 and not digits.startswith("202") and not digits.startswith("201"):
-                                    phone = pm.strip()
-                                    clean_phone = digits
-                                    break
+                        title_el = card.query_selector('div.fontHeadlineSmall') or card.query_selector('div[aria-label]')
+                        name = title_el.inner_text().strip() if title_el else ""
+                        
+                        if not name or len(name) < 3 or name in seen:
+                            continue
 
-                            if clean_phone.startswith("0") and "Dubai" in city:
-                                clean_phone = "971" + clean_phone[1:]
-                            elif not clean_phone.startswith("971") and "Dubai" in city and len(clean_phone) == 9:
-                                clean_phone = "971" + clean_phone
+                        link_el = card.query_selector('a[href*="/maps/place/"]')
+                        link = link_el.get_attribute('href') if link_el else page.url
 
-                            wa_link = f"https://wa.me/{clean_phone}" if len(clean_phone) >= 9 else "N/A"
+                        # Phone Number dhoondo
+                        phone_match = re.search(r'(\+?\d{1,4}?[-.\s]?\(?\d{1,4}?\)?[-.\s]?\d{3,4}[-.\s]?\d{3,4})', text_content)
+                        phone = phone_match.group(0).strip() if phone_match else None
+                        
+                        wa_num = ""
+                        if phone:
+                            cleaned = clean_phone_for_wa(phone)
+                            if len(cleaned) >= 8:
+                                wa_num = cleaned
 
-                            pitch = (
-                                f"Hello {name} team! I noticed your Google business profile in {city} does not have an official website attached.\n"
-                                "At UMMEHIBA TECH, we build modern high-converting websites for local businesses that attract 3x more customers.\n"
-                                "Can I share a free custom mockup layout for your business?"
-                            )
+                        lead = {
+                            "name": name,
+                            "phone": phone,
+                            "wa_number": wa_num,
+                            "link": link,
+                            "city_tag": city_tag
+                        }
 
-                            found_leads.append({
-                                "type": "MAPS_LEAD",
-                                "source": f"📍 Google Maps ({city})",
-                                "title": name,
-                                "phone": phone,
-                                "wa_link": wa_link,
-                                "link": card_link,
-                                "reason": "Is business ka Google profile toh hai lekin website nahi hai. Inhe website bechna bohot asaan hai!",
-                                "pitch": pitch
-                            })
-                    except Exception:
+                        seen.add(name)
+                        send_discord(lead)
+                        total_found += 1
+                        time.sleep(1)
+
+                    except Exception as e:
                         continue
-            except Exception as se:
-                print(f"Maps error: {se}")
+
+            except Exception as e:
+                print(f"[!] Error scanning {query}: {e}")
 
         browser.close()
 
     save_seen(seen)
-
-    # ================= 2. SEND TO DISCORD =================
-    for lead in found_leads:
-        fields = [
-            {"name": "🏢 Business Name", "value": f"**{lead['title']}**", "inline": True},
-            {"name": "📞 Contact / Phone", "value": f"`{lead['phone']}`", "inline": True},
-            {"name": "📲 1-Click WhatsApp Direct Chat", "value": f"[Open WhatsApp Chat]({lead['wa_link']})" if "wa.me" in lead["wa_link"] else "Check Maps Link for Direct Call", "inline": False},
-            {"name": "🇵🇰 Client Status (Roman Urdu)", "value": lead["reason"], "inline": False},
-            {"name": "💬 Ready-to-Send Outreach Pitch (@UMMEHIBATECH)", "value": f"```{lead['pitch']}```", "inline": False},
-            {"name": "📍 Google Maps Listing", "value": f"[View on Google Maps]({lead['link']})" if lead["link"] else "N/A", "inline": False}
-        ]
-
-        embed = {
-            "title": f"🚨 NEW WEB CLIENT LEAD! [{lead['source']}]",
-            "url": lead["link"] if lead["link"].startswith("http") else "https://google.com",
-            "color": 15158332,
-            "fields": fields,
-            "footer": {"text": "@UMMEHIBATECH • 24/7 Precision Web Hunter"}
+    
+    # Status notification
+    if WEB_WEBHOOK:
+        status_embed = {
+            "title": "⚡ @UMMEHIBATECH TURBO SCAN COMPLETE",
+            "description": f"Round Mukammal!\n\n**Total High-Ticket Leads Found:** `{total_found}`\n\nNiche rotation active. Agla scan background me khud hoga.",
+            "color": 0x3498DB
         }
-        send_discord(embed)
-        time.sleep(1)
-
-    summary = {
-        "title": "⚡ @UMMEHIBATECH WEB SCAN COMPLETE",
-        "description": f"Round Mukammal!\n\n**Total High-Ticket Leads Found:** `{len(found_leads)}`\n\nAgla scan background me khud hoga.",
-        "color": 3447003
-    }
-    send_discord(summary)
-    print("Web scan round completed.")
+        try:
+            requests.post(WEB_WEBHOOK, json={"embeds": [status_embed]}, timeout=10)
+        except:
+            pass
 
 if __name__ == "__main__":
-    run_all_hunters()
+    scrape_google_maps()
