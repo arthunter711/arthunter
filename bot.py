@@ -9,20 +9,27 @@ DISCORD_WEBHOOK = os.getenv("DISCORD_WEBHOOK")
 GEMINI_KEY = os.getenv("GEMINI_KEY")
 SEEN_FILE = "seen_leads.json"
 
-# High-Intent Japanese Buyer Queries
+# High-Intent Japanese Buyer Searches on Yahoo Realtime
 JP_QUERIES = [
-    ('https://search.yahoo.co.jp/realtime/search?p=%22%E7%B5%B5%E5%B8%AB%E3%81%95%E3%82%93%E5%8B%9F%E9%9B%86%22+-%22%E5%8F%97%E4%BB%98%22+-%22%E5%8B%9F%E9%9B%86%E4%B8%AD%22', '絵師さん募集 (General Artist)'),
-    ('https://search.yahoo.co.jp/realtime/search?p=%22%E3%82%A4%E3%83%A9%E3%82%B9%E3%83%88%E4%BE%9D%E9%08%BC%E3%81%97%E3%81%9F%E3%81%84%22+-%22%E5%8F%97%E4%BB%98%22', 'イラスト依頼したい (Want Art)'),
-    ('https://search.yahoo.co.jp/realtime/search?p=%22%E3%82%A2%E3%82%A4%E3%82%B3%E3%83%B3%22+%22%E6%8F%8F%E3%81%84%E3%81%A6%E3%81%8F%E3%82%8C%E3%82%8B%E4%BA%BA%22', 'アイコン 描いてくれる人 (Icon Request)'),
-    ('https://search.yahoo.co.jp/realtime/search?p=%22%E5%8B%95%E7%94%BB%E5%B8%AB%E3%81%95%E3%82%93%E5%8B%9F%E9%9B%86%22+OR+%22MV%E5%88%B6%E4%BD%9C%22+%22%E4%BE%9D%E9%A0%BC%22', '動画師/MV募集 (Video/MV Hiring)'),
-    ('https://search.yahoo.co.jp/realtime/search?p=%22%E3%82%B5%E3%83%A0%E3%83%8D%22+%22%E4%BE%9D%E9%A0%BC%E3%81%97%E3%81%9F%E3%81%84%22', 'サムネ 依頼したい (Thumbnail Request)'),
-    ('https://search.yahoo.co.jp/realtime/search?p=%22%E7%AB%8B%E3%81%A1%E7%B5%B5%22+%22%E4%BE%9D%E9%A0%BC%22+%22%E6%9C%89%E5%84%9F%22', '立ち絵 有償依頼 (Tachie Character Art)')
+    ('https://search.yahoo.co.jp/realtime/search?p=%22%E7%B5%B5%E5%B8%AB%E3%81%95%E3%82%93%E5%8B%9F%E9%9B%86%22', '絵師さん募集 (Looking for Artist)'),
+    ('https://search.yahoo.co.jp/realtime/search?p=%22%E3%82%A4%E3%83%A9%E3%82%B9%E3%83%88%E4%BE%9D%E9%A0%BC%22+%E6%9C%89%E5%84%9F', 'イラスト依頼 有償 (Paid Art Commission)'),
+    ('https://search.yahoo.co.jp/realtime/search?p=%22%E3%82%A2%E3%82%A4%E3%82%B3%E3%83%B3%E4%BE%9D%E9%A0%BC%22', 'アイコン依頼 (Icon Commission)'),
+    ('https://search.yahoo.co.jp/realtime/search?p=%22%E5%8B%95%E7%94%BB%E5%B8%AB%E3%81%95%E3%82%93%E5%8B%9F%E9%9B%86%22+OR+%22%E5%8B%95%E7%94%BB%E4%BE%9D%E9%A0%BC%22', '動画師募集 (Video/MV Creator Wanted)'),
+    ('https://search.yahoo.co.jp/realtime/search?p=%22%E3%82%B5%E3%83%A0%E3%83%8D%E4%BE%9D%E9%A0%BC%22', 'サムネ依頼 (Thumbnail Commission)'),
+    ('https://search.yahoo.co.jp/realtime/search?p=%22MV%E5%88%B6%E4%BD%9C%22+%E4%BE%9D%E9%A0%BC', 'MV制作依頼 (Music Video Hiring)')
 ]
 
-# Strict Seller Blacklist (Sirf bechne walon ko roko)
-SELLER_KEYWORDS = [
-    "ご依頼受付中", "依頼受付中", "料金表", "実績公開", "無償企画", "skeb.jp", "coconala.com", 
-    "lit.link", "描かせていただきました", "お仕事募集中", "サンプル", "ポートフォリオ", "RTした人"
+# Strict Seller-Only Blacklist (Sirf jo artist apna bech rahe hain)
+STRICT_SELLER_PATTERNS = [
+    r"描かせていただきました",
+    r"無償企画",
+    r"プレゼント企画",
+    r"RTした人の中から",
+    r"skeb\.jp/@",
+    r"coconala\.com",
+    r"lit\.link",
+    r"ポートフォリオ公開",
+    r"実績紹介"
 ]
 
 def load_seen():
@@ -38,9 +45,9 @@ def save_seen(seen_set):
     with open(SEEN_FILE, 'w', encoding='utf-8') as f:
         json.dump(list(seen_set), f, ensure_ascii=False, indent=2)
 
-def is_seller(text):
-    for kw in SELLER_KEYWORDS:
-        if kw in text:
+def is_seller_post(text):
+    for pattern in STRICT_SELLER_PATTERNS:
+        if re.search(pattern, text):
             return True
     return False
 
@@ -51,9 +58,9 @@ def generate_jp_pitch_and_urdu(tweet_text):
 
     Analyze the tweet and respond in STRICT JSON format (no markdown):
     {{
-        "category": "Icon / MV / Character / Thumbnail / General Art",
+        "category": "Icon / MV / Character / Thumbnail / Video / Art",
         "urdu_summary": "1-2 lines in Roman Urdu explaining exactly what the client wants.",
-        "japanese_pitch": "3-line polite Keigo pitch in Japanese. MUST start neutrally with '初めまして、イラスト・映像制作を行っております。' Mention high quality, quick delivery, and invite to DM."
+        "japanese_pitch": "3-line polite Keigo pitch in Japanese. MUST start neutrally with '初めまして、イラスト・映像制作を行っております。' Mention high quality, fast delivery, and ask them to discuss details in DM."
     }}
     """
     if GEMINI_KEY:
@@ -67,16 +74,15 @@ def generate_jp_pitch_and_urdu(tweet_text):
         except Exception as e:
             print(f"[!] Gemini error: {e}")
 
-    # Fallback Pitch
+    # Fallback Neutral Pitch
     return {
-        "category": "Illustration / Creative Request",
-        "urdu_summary": "Client ko urgent art/creative kaam chahiye. Foran pitch bhej kar DM me baat karein.",
+        "category": "Creative Request",
+        "urdu_summary": "Client ko urgent creative kaam chahiye. Foran pitch bhej kar DM me baat karein.",
         "japanese_pitch": "初めまして、イラスト・映像制作を行っております。\nご提示のイメージに寄り添い、クオリティの高い作品を迅速にお届け可能です。\nぜひ詳細やご希望についてDMにてお聞かせいただけますと幸いです。"
     }
 
 def send_discord(lead):
     if not DISCORD_WEBHOOK:
-        print("[!] No DISCORD_WEBHOOK found.")
         return
 
     embed = {
@@ -91,7 +97,7 @@ def send_discord(lead):
             {"name": "🎯 Ready-to-Send Outreach Pitch (Japanese)", "value": f"```{lead['japanese_pitch']}```", "inline": False},
             {"name": "🔗 Direct Link", "value": f"[Open Tweet on X/Twitter]({lead['url']})", "inline": False}
         ],
-        "footer": {"text": "24/7 Japan Art Hunter • 100% Advance JPY Hunter"}
+        "footer": {"text": "24/7 Japan Lead Hunter • 100% Advance JPY Hunter"}
     }
 
     try:
@@ -104,9 +110,12 @@ def scrape_yahoo_japan(seen):
     found_count = 0
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=['--no-sandbox', '--disable-setuid-sandbox'])
+        browser = p.chromium.launch(
+            headless=True,
+            args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+        )
         context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
             locale="ja-JP"
         )
         page = context.new_page()
@@ -115,42 +124,45 @@ def scrape_yahoo_japan(seen):
             try:
                 print(f"[*] Scanning {tag}...")
                 page.goto(url, timeout=35000, wait_until="domcontentloaded")
-                time.sleep(3)
+                time.sleep(4)
 
-                tweets = page.query_selector_all('div[class*="Tweet_body"]') or page.query_selector_all('article')
-                if not tweets:
-                    tweets = page.query_selector_all('section')
+                # JS INJECTION: Har tweet ka direct link aur container text nikaalo bina kisi failure ke
+                raw_leads = page.evaluate('''() => {
+                    const results = [];
+                    const links = document.querySelectorAll('a[href*="/status/"]');
+                    links.forEach(a => {
+                        const href = a.href || '';
+                        const m = href.match(/(?:twitter\.com|x\.com)\/([a-zA-Z0-9_]+)\/status\/(\d+)/);
+                        if (m) {
+                            const user = m[1];
+                            const tweetId = m[2];
+                            // Ancestor card dhoondo jo poore tweet ka text rakhta ho
+                            const card = a.closest('article') || a.closest('li') || a.closest('div[class*="Tweet_tweet"]') || a.parentElement.parentElement.parentElement;
+                            const text = card ? card.innerText : '';
+                            results.push({ user: user, tweet_id: tweetId, url: href, text: text });
+                        }
+                    });
+                    return results;
+                }''')
 
-                print(f"[+] Found {len(tweets)} raw items in {tag}")
+                print(f"[+] Found {len(raw_leads)} raw items in {tag}")
 
-                for item in tweets:
+                for item in raw_leads:
                     try:
-                        text = item.inner_text().strip()
-                        if len(text) < 15 or is_seller(text):
+                        tweet_id = item['tweet_id']
+                        user = item['user']
+                        text = item['text']
+
+                        if tweet_id in seen or len(text) < 15:
                             continue
 
-                        # Extract Twitter handle or Link
-                        link_el = item.query_selector('a[href*="twitter.com"], a[href*="x.com"]')
-                        if not link_el:
-                            continue
-                        
-                        href = link_el.get_attribute('href')
-                        match = re.search(r'(?:twitter\.com|x\.com)/([a-zA-Z0-9_]+)/status/(\d+)', href)
-                        
-                        if not match:
+                        # Agar artist apna bech raha hai toh skip karo
+                        if is_seller_post(text):
                             continue
 
-                        user = match.group(1)
-                        tweet_id = match.group(2)
-
-                        if tweet_id in seen:
-                            continue
-
-                        # Clean Text (remove handle and date)
                         clean_text = re.sub(r'https?://\S+', '', text).strip()
-
                         ai_data = generate_jp_pitch_and_urdu(clean_text)
-                        
+
                         lead = {
                             "user": user,
                             "tweet_id": tweet_id,
@@ -178,14 +190,14 @@ def scrape_yahoo_japan(seen):
 
 def main():
     seen = load_seen()
-    print("🚀 Running 24/7 Japan Lead Hunter...")
-    
+    print("🚀 Running 24/7 Japan Lead Hunter V4...")
+
     total = scrape_yahoo_japan(seen)
     save_seen(seen)
 
     if DISCORD_WEBHOOK:
         status_embed = {
-            "title": "⚡ JAPAN SCAN COMPLETE (High Precision)",
+            "title": "⚡ JAPAN SCAN COMPLETE (V4 Bulletproof)",
             "description": f"Round Mukammal!\n\n**Total Qualified Japanese Buyers Found:** `{total}`\n\nAgla scan 15 minute baad khud hoga.",
             "color": 0x3498DB
         }
