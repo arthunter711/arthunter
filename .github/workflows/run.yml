@@ -2,7 +2,8 @@ name: 24/7 Triple Lead Hunter (Art + FB + Web Dev)
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    # Odd minutes schedule (Bypasses GitHub queue drops & delays)
+    - cron: '12,32,52 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -32,7 +33,7 @@ jobs:
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
         run: python bot.py
 
-      - name: 2. Run Facebook Global Hunter
+      - name: 2. Run Global USD Hunter (Reddit + Video + Web)
         env:
           FB_DISCORD_WEBHOOK: ${{ secrets.FB_DISCORD_WEBHOOK }}
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
