@@ -7,28 +7,25 @@ import requests
 from playwright.sync_api import sync_playwright
 
 WEB_WEBHOOK = os.getenv("WEB_DISCORD_WEBHOOK")
+GEMINI_KEY = os.getenv("GEMINI_KEY")
 SEEN_FILE = "seen_web_leads.json"
 
-# High-Converting Local Niches (Jahan 60%+ businesses ki website nahi hoti)
 TARGET_NICHES = [
-    # DUBAI (High WhatsApp Usage)
-    ("AC Repair Dubai", "Dubai 🇦🇪"),
-    ("Movers and Packers Dubai", "Dubai 🇦🇪"),
-    ("Car Detailing Dubai", "Dubai 🇦🇪"),
-    ("Plumber in Dubai", "Dubai 🇦🇪"),
-    ("Cleaning Services Dubai Marina", "Dubai 🇦🇪"),
-    ("Painting Services Dubai", "Dubai 🇦🇪"),
+    # UK / London High-Ticket Services
+    ("Locksmith London", "UK 🇬🇧", "£250 - £350"),
+    ("Emergency Plumber London", "UK 🇬🇧", "£250 - £400"),
+    ("Roofing Contractors London", "UK 🇬🇧", "£300 - £500"),
+    ("Mobile Mechanic London", "UK 🇬🇧", "£200 - £300"),
     
-    # UK / LONDON (High Paying Trade Clients)
-    ("Emergency Plumber London", "UK 🇬🇧"),
-    ("Roofing Contractors London", "UK 🇬🇧"),
-    ("Mobile Mechanic London", "UK 🇬🇧"),
-    ("Locksmith London", "UK 🇬🇧"),
+    # Dubai High-Conversion Services
+    ("AC Repair Dubai", "Dubai 🇦🇪", "$250 - $400"),
+    ("Movers and Packers Dubai", "Dubai 🇦🇪", "$300 - $450"),
+    ("Car Detailing Dubai", "Dubai 🇦🇪", "$250 - $350"),
+    ("Painting Services Dubai", "Dubai 🇦🇪", "$200 - $350"),
 
-    # USA (High Ticket USD)
-    ("Towing Service Miami", "USA 🇺🇸"),
-    ("Auto Detailing Los Angeles", "USA 🇺🇸"),
-    ("Roofing Contractor Houston", "USA 🇺🇸")
+    # USA High-Ticket
+    ("Towing Service Miami", "USA 🇺🇸", "$300 - $500"),
+    ("Roofing Contractor Houston", "USA 🇺🇸", "$400 - $600")
 ]
 
 def load_seen():
@@ -52,45 +49,67 @@ def clean_phone_for_wa(phone_str):
         return digits[2:]
     return digits
 
+def generate_multi_step_pitches(biz_name, city_tag):
+    # Step 1: Initial Hook
+    step1 = (
+        f"Hello {biz_name} team! I found your business on Google in {city_tag} and noticed you don't have an official website linked.\n"
+        f"At UMMEHIBA TECH, we build high-converting websites and 24/7 AI booking bots that help local services get 2x more daily customer calls.\n"
+        f"Can I share a quick 1-minute free modern design mockup we prepared for your business?"
+    )
+
+    # Step 2: Follow-up (Day 3)
+    step2 = (
+        f"Hi {biz_name} team, following up on my previous message!\n"
+        f"Most customers in {city_tag} check an official mobile page before calling. A sleek booking site stops them from choosing your competitors.\n"
+        f"Would you like to take a look at the free preview layout?"
+    )
+
+    # Step 3: Break-up Close (Day 5 - Highest reply rate)
+    step3 = (
+        f"Hey team, I assume you're fully booked with jobs right now and not looking to expand customer bookings.\n"
+        f"No worries at all! If you ever need a modern website or AI booking system later, feel free to keep my contact. Wishing you continued success!"
+    )
+
+    # Email Subject
+    email_subject = f"Quick question regarding {biz_name} online bookings ({city_tag})"
+
+    return email_subject, step1, step2, step3
+
 def send_discord(lead):
     if not WEB_WEBHOOK:
         return
 
     wa_link = f"https://wa.me/{lead['wa_number']}" if lead['wa_number'] else None
-    wa_display = f"[Direct 1-Click WhatsApp Chat]({wa_link})" if wa_link else "Check Google Maps for Direct Call"
+    wa_display = f"[📲 Direct 1-Click WhatsApp Chat]({wa_link})" if wa_link else "Check Maps for Phone"
     
-    # 3-Line Punchy Pitch for WhatsApp / Call
-    pitch = (
-        f"Hello {lead['name']} team! I found your business on Google in {lead['city_tag']} and noticed you don't have an official website linked.\n"
-        f"At UMMEHIBA TECH, we build high-converting websites and 24/7 AI WhatsApp booking bots for local businesses to double their daily bookings.\n"
-        f"Can I share a quick 1-minute free mockup layout designed specifically for your business?"
-    )
+    sub, p1, p2, p3 = generate_multi_step_pitches(lead['name'], lead['city_tag'])
 
     embed = {
-        "title": f"🚨 NEW WEB CLIENT LEAD! [{lead['city_tag']}]",
+        "title": f"🚨 NEW HIGH-TICKET CLIENT LEAD! [{lead['city_tag']}]",
         "color": 0x00FF88,
         "fields": [
-            {"name": "🏢 Business Name", "value": lead['name'], "inline": False},
-            {"name": "📞 Contact / Phone", "value": lead['phone'] if lead['phone'] else "Click link to view phone", "inline": True},
-            {"name": "💬 WhatsApp Link", "value": wa_display, "inline": True},
-            {"name": "💡 Client Status (Roman Urdu)", "value": "Is business ka Google profile toh hai lekin official website nahi hai. Foran WhatsApp par message bhej kar $200-$400 ki website ya AI Bot offer karein!", "inline": False},
-            {"name": "🎯 Ready-to-Send Outreach Pitch (@UMMEHIBATECH)", "value": f"```{pitch}```", "inline": False},
-            {"name": "📍 Google Maps Listing", "value": f"[View on Google Maps]({lead['link']})", "inline": False}
+            {"name": "🏢 Business Name", "value": f"**{lead['name']}**", "inline": True},
+            {"name": "💰 Target Deal Price", "value": f"`{lead['price_target']}`", "inline": True},
+            {"name": "📞 Contact Number", "value": lead['phone'] if lead['phone'] else "Click link below", "inline": True},
+            {"name": "💬 Instant WhatsApp Link", "value": wa_display, "inline": False},
+            {"name": "✉️ Cold Email Subject", "value": f"`{sub}`", "inline": False},
+            {"name": "1️⃣ Step 1: Initial Hook (Copy & Send Today)", "value": f"```{p1}```", "inline": False},
+            {"name": "2️⃣ Step 2: Follow-Up Pitch (Send after 2-3 Days)", "value": f"```{p2}```", "inline": False},
+            {"name": "3️⃣ Step 3: Final Break-Up Message (Send on Day 5)", "value": f"```{p3}```", "inline": False},
+            {"name": "📍 Google Maps Listing Link", "value": f"[Open Business on Google Maps]({lead['link']})", "inline": False}
         ],
-        "footer": {"text": "@UMMEHIBATECH • 24/7 Precision Web Hunter"}
+        "footer": {"text": "@UMMEHIBATECH • 24/7 Automated Deal Closer"}
     }
 
     try:
         requests.post(WEB_WEBHOOK, json={"embeds": [embed]}, timeout=15)
-        print(f"[+] Sent lead: {lead['name']}")
+        print(f"[+] Sent full-campaign lead: {lead['name']}")
     except Exception as e:
-        print(f"[!] Webhook error: {e}")
+        print(f"[!] Discord error: {e}")
 
 def scrape_google_maps():
     seen = load_seen()
     total_found = 0
-    
-    # Har run me 2 mukhtalif high-converting categories pick karo
     selected_targets = random.sample(TARGET_NICHES, 2)
 
     with sync_playwright() as p:
@@ -104,14 +123,13 @@ def scrape_google_maps():
         )
         page = context.new_page()
 
-        for query, city_tag in selected_targets:
+        for query, city_tag, price_target in selected_targets:
             print(f"\n[*] Hunting: {query} ({city_tag})")
             try:
                 url = f"https://www.google.com/maps/search/{query.replace(' ', '+')}"
                 page.goto(url, timeout=45000, wait_until="domcontentloaded")
                 time.sleep(5)
 
-                # Auto-Accept Google Consent Dialog if it pops up
                 try:
                     accept_btn = page.query_selector('button:has-text("Accept all"), button:has-text("I agree"), form[action*="consent"] button')
                     if accept_btn:
@@ -120,19 +138,15 @@ def scrape_google_maps():
                 except:
                     pass
 
-                # REAL SIDEBAR SCROLL (JS Inject inside feed container)
+                # Scroll Sidebar to load results
                 for _ in range(5):
                     page.evaluate('''() => {
                         const feed = document.querySelector('div[role="feed"]');
-                        if (feed) {
-                            feed.scrollTop += 2500;
-                        } else {
-                            window.scrollBy(0, 2500);
-                        }
+                        if (feed) feed.scrollTop += 2500;
+                        else window.scrollBy(0, 2500);
                     }''')
                     time.sleep(2)
 
-                # Extract Cards
                 cards = page.query_selector_all('div[role="feed"] > div > div[role="article"]')
                 if not cards:
                     cards = page.query_selector_all('div.Nv2PK')
@@ -143,7 +157,7 @@ def scrape_google_maps():
                     try:
                         text_content = card.inner_text()
                         
-                        # AGAR WEBSITE KA BUTTON HAI TOH CHHOR DO (Hume sirf bina website wale chahiye!)
+                        # Website button check (Skip if already has website)
                         if "Website" in text_content or "🌐" in text_content:
                             continue
 
@@ -156,7 +170,6 @@ def scrape_google_maps():
                         link_el = card.query_selector('a[href*="/maps/place/"]')
                         link = link_el.get_attribute('href') if link_el else page.url
 
-                        # Phone Number Extract (Mobile / Landline)
                         phone_match = re.search(r'(\+?\d{1,4}?[-.\s]?\(?\d{1,4}?\)?[-.\s]?\d{3,4}[-.\s]?\d{3,4})', text_content)
                         phone = phone_match.group(0).strip() if phone_match else None
                         
@@ -171,7 +184,8 @@ def scrape_google_maps():
                             "phone": phone,
                             "wa_number": wa_num,
                             "link": link,
-                            "city_tag": city_tag
+                            "city_tag": city_tag,
+                            "price_target": price_target
                         }
 
                         seen.add(name)
@@ -189,11 +203,10 @@ def scrape_google_maps():
 
     save_seen(seen)
     
-    # Status notification
     if WEB_WEBHOOK:
         status_embed = {
-            "title": "⚡ @UMMEHIBATECH PRECISION SCAN COMPLETE",
-            "description": f"Round Mukammal!\n\n**Total High-Ticket Leads Found:** `{total_found}`\n\nNiche rotation active. Agla scan background me khud hoga.",
+            "title": "⚡ @UMMEHIBATECH MULTI-STEP ENGINE COMPLETE",
+            "description": f"Round Mukammal!\n\n**Total Qualified Leads Found:** `{total_found}`\n\nDirect WhatsApp + Multi-step pitch sequence ready in Discord.",
             "color": 0x3498DB
         }
         try:
