@@ -2,7 +2,7 @@ name: 24/7 Triple Lead Hunter (Art + FB + Web Dev)
 
 on:
   schedule:
-    # Odd minutes schedule (Bypasses GitHub queue drops & delays)
+    # Har 20 minute baad auto scan
     - cron: '12,32,52 * * * *'
   workflow_dispatch:
 
@@ -12,7 +12,6 @@ permissions:
 jobs:
   hunt:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -24,7 +23,7 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          pip install playwright requests
+          pip install playwright requests beautifulsoup4
           playwright install --with-deps chromium
 
       - name: 1. Run Twitter Japan Hunter
@@ -39,16 +38,10 @@ jobs:
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
         run: python fb_bot.py
 
-      - name: 3. Run Web Dev Client Hunter (@UMMEHIBATECH)
-        env:
-          WEB_DISCORD_WEBHOOK: ${{ secrets.WEB_DISCORD_WEBHOOK }}
-          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
-        run: python scraper.py
-
       - name: Save All Seen History
         run: |
           git config --global user.name 'CloudBot'
           git config --global user.email 'bot@noreply.github.com'
-          git add seen_leads.json seen_fb_leads.json seen_web_leads.json || true
+          git add seen_leads.json seen_fb_leads.json || true
           git commit -m 'Update all seen leads history' || true
           git push || true
