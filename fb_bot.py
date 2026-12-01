@@ -15,7 +15,7 @@ def load_seen():
         try:
             with open(SEEN_FILE, "r", encoding="utf-8") as f:
                 return set(json.load(f))
-        except:
+        except Exception:
             return set()
     return set()
 
@@ -29,7 +29,7 @@ def send_discord(lead):
     
     embed = {
         "title": f"🔥 NEW PAYING CLIENT! [{lead['category']}]",
-        "color": 3066993, # Emerald Green
+        "color": 3066993,
         "fields": [
             {"name": "📌 Requirement / Post", "value": lead["text"][:600], "inline": False},
             {"name": "💰 Budget / Platform", "value": f"`{lead.get('budget', 'Negotiable / Inquire')}` | {lead['platform']}", "inline": True},
@@ -40,9 +40,12 @@ def send_discord(lead):
         "footer": {"text": "24/7 Global Creative Hunter • Art, VTuber & Video Leads"}
     }
     
-    requests.post(DISCORD_WEBHOOK, json={"embeds": [embed]})
+    try:
+        requests.post(DISCORD_WEBHOOK, json={"embeds": [embed]}, timeout=10)
+    except Exception as e:
+        print(f"Discord send error: {e}")
 
-# 1. REDDIT CLIENT HUNTER (Top 7 Subreddits - 100% Real Hiring Clients)
+# 1. REDDIT CLIENT HUNTER (Top 7 Subreddits)
 def hunt_reddit(seen_set):
     subreddits = [
         "HungryArtists", "artcommissions", "Live2D", 
@@ -64,7 +67,7 @@ def hunt_reddit(seen_set):
                 pid = d.get("id")
                 title = d.get("title", "")
                 selftext = d.get("selftext", "")
-                link_flair = d.get("link_flair_text", "").lower()
+                link_flair = str(d.get("link_flair_text", "")).lower()
                 post_url = f"https://reddit.com{d.get('permalink')}"
                 
                 if pid in seen_set:
@@ -72,7 +75,7 @@ def hunt_reddit(seen_set):
                 
                 full_text = f"{title}\n{selftext}"
                 
-                # Check if it is a HIRING post
+                # Check if Hiring
                 is_hiring = False
                 if any(x in title.lower() for x in ["[hiring]", "hiring", "looking for artist", "need an artist", "commissioning", "need editor", "looking for vtuber"]):
                     is_hiring = True
@@ -85,7 +88,6 @@ def hunt_reddit(seen_set):
                 
                 if is_hiring:
                     seen_set.add(pid)
-                    # Extract Category
                     cat = "🎨 Character & Digital Art"
                     if "vtuber" in full_text.lower() or "live2d" in full_text.lower():
                         cat = "🎭 VTuber & Live2D"
@@ -94,22 +96,18 @@ def hunt_reddit(seen_set):
                     elif "logo" in full_text.lower() or "overlay" in full_text.lower():
                         cat = "🖼️ Graphics / Stream Overlay"
 
-                    # Budget Regex
                     budget_match = re.search(r"(\$\d+|\d+\s?USD|\d+\s?EUR|budget:?\s?\$?\d+)", full_text, re.I)
                     budget = budget_match.group(0) if budget_match else "Paid Commission"
 
-                    pitch = (
-                        f"Hi there! I saw your request for '{title[:45]}...' and would love to work with you.\n"
-                        f"I specialize in high-quality {cat.split()[-1]} with fast turnaround times and flexible revisions.\n"
-                        f"Let me know your exact vision and timeline so we can get started right away!"
-                    )
+                    short_title = title[:45].replace("\n", " ")
+                    pitch = f"Hi there! I saw your request regarding '{short_title}...' and would love to assist.\nI deliver premium quality with fast turnarounds and flexible revisions.\nFeel free to DM me your references and timeline!"
 
                     leads.append({
                         "category": cat,
                         "text": f"**{title}**\n\n{selftext[:400]}...",
                         "budget": budget,
                         "platform": f"Reddit (r/{sub})",
-                        "urdu_summary": "Client ko urgent kaam chahiye aur budget mojood hai. Direct post open karke comment/DM karein!",
+                        "urdu_summary": "Client ko urgent creative kaam chahiye aur budget mojood hai. Direct post khol kar DM ya comment karein!",
                         "pitch": pitch,
                         "url": post_url
                     })
@@ -118,7 +116,7 @@ def hunt_reddit(seen_set):
         time.sleep(1)
     return leads
 
-# 2. FACEBOOK PUBLIC GROUPS & CREATIVE HUNTER (Multi-Dork Engine)
+# 2. FACEBOOK PUBLIC GROUPS & CREATIVE HUNTER
 def hunt_facebook_groups(seen_set):
     queries = [
         'site:facebook.com/groups ("looking for an artist" OR "need an anime artist") "commission"',
@@ -132,7 +130,6 @@ def hunt_facebook_groups(seen_set):
     
     for q in queries:
         try:
-            # DuckDuckGo HTML Engine (No blocking on cloud)
             ddg_url = f"https://html.duckduckgo.com/html/?q={urllib.parse.quote(q)}"
             res = requests.post(ddg_url, headers=headers, timeout=12)
             if res.status_code == 200:
@@ -140,7 +137,6 @@ def hunt_facebook_groups(seen_set):
                 results = soup.find_all("div", class_="result__body")
                 for r in results[:4]:
                     link_elem = r.find("a", class_="result__url")
-                    title_elem = r.find("a", class_="result__snippet") or r.find("h2")
                     snippet_elem = r.find("a", class_="result__snippet")
                     
                     if not link_elem or not snippet_elem:
@@ -156,7 +152,7 @@ def hunt_facebook_groups(seen_set):
                     if lead_id in seen_set or len(snippet) < 30:
                         continue
                     
-                    # Filter out self-promo
+                    # Filter self-promo
                     if any(x in snippet.lower() for x in ["open for commission", "my commission prices", "dm me for art services", "i am an artist"]):
                         continue
                     
@@ -170,5 +166,40 @@ def hunt_facebook_groups(seen_set):
                     elif "artist" in snippet.lower() or "art" in snippet.lower():
                         cat = "🎨 FB Group: Art & Commission"
 
-                    pitch = (
-                        "Hello! I saw your post regarding this request in the group and would 
+                    pitch = "Hello! I saw your post regarding this request and would love to assist you.\nI deliver premium-quality results with fast turnaround and close attention to detail.\nFeel free to message me your exact references and budget so we can discuss!"
+
+                    leads.append({
+                        "category": cat,
+                        "text": snippet,
+                        "budget": "Negotiable / See Post",
+                        "platform": "Facebook Public Groups",
+                        "urdu_summary": "Client ne Facebook group me kaam post kiya hai. Link khol kar direct inbox ya post par reply karein!",
+                        "pitch": pitch,
+                        "url": url
+                    })
+        except Exception as e:
+            print(f"Error FB search: {e}")
+        time.sleep(1.5)
+    return leads
+
+def main():
+    print("🚀 Running Global USD Creative & Facebook Hunter V2...")
+    seen = load_seen()
+    all_leads = []
+    
+    reddit_leads = hunt_reddit(seen)
+    all_leads.extend(reddit_leads)
+    
+    fb_leads = hunt_facebook_groups(seen)
+    all_leads.extend(fb_leads)
+    
+    print(f"Found {len(all_leads)} new qualified leads.")
+    for lead in all_leads[:8]:
+        send_discord(lead)
+        time.sleep(1)
+        
+    save_seen(seen)
+    print("Done!")
+
+if __name__ == "__main__":
+    main()
