@@ -2,8 +2,8 @@ name: 24/7 Triple Lead Hunter (Art + FB + Web Dev)
 
 on:
   schedule:
-    # Har 20 minute baad auto scan
-    - cron: '12,32,52 * * * *'
+    # Har 15 minute baad exact auto scan
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -32,7 +32,7 @@ jobs:
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
         run: python bot.py
 
-      - name: 2. Run Global USD Hunter (Reddit + Video + Web)
+      - name: 2. Run Global USD Hunter (Reddit + FB Groups)
         env:
           FB_DISCORD_WEBHOOK: ${{ secrets.FB_DISCORD_WEBHOOK }}
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
@@ -43,5 +43,5 @@ jobs:
           git config --global user.name 'CloudBot'
           git config --global user.email 'bot@noreply.github.com'
           git add seen_leads.json seen_fb_leads.json || true
-          git commit -m 'Update all seen leads history' || true
+          git commit -m 'Update all seen leads history [skip ci]' || true
           git push || true
