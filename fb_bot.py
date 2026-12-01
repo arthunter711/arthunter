@@ -1,278 +1,174 @@
 import os
-import re
 import json
 import time
-import random
+import re
+import urllib.parse
 import requests
-import xml.etree.ElementTree as ET
-from urllib.parse import quote_plus, unquote
-from html import unescape
+from bs4 import BeautifulSoup
 
-FB_WEBHOOK = os.getenv("FB_DISCORD_WEBHOOK")
-GEMINI_KEY = os.getenv("GEMINI_KEY")
+# Webhook & Config
+DISCORD_WEBHOOK = os.getenv("FB_DISCORD_WEBHOOK")
 SEEN_FILE = "seen_fb_leads.json"
-
-USER_AGENTS = [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)",
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)"
-]
-
-# Targeted Public Facebook Groups Queries (High Buyer Activity)
-FB_GROUP_QUERIES = [
-    # 🎬 VIDEO EDITING & CREATORS
-    'site:facebook.com/groups "looking for a video editor" OR "need a video editor"',
-    'site:facebook.com/groups "hiring video editor" OR "looking for reels editor"',
-    'site:facebook.com/groups "looking for youtube editor" "budget"',
-    # 🖼️ THUMBNAILS & GRAPHICS
-    'site:facebook.com/groups "need a thumbnail designer" OR "looking for thumbnail artist"',
-    'site:facebook.com/groups "looking for graphic designer" "budget" OR "paid"',
-    # 💻 WEB DEV & SHOPIFY
-    'site:facebook.com/groups "need a website" OR "looking for web developer"',
-    'site:facebook.com/groups "need a shopify expert" OR "need wordpress developer"',
-    # 🎨 ART & ILLUSTRATION
-    'site:facebook.com/groups "looking for an artist" "commission" OR "budget"',
-    'site:facebook.com/groups "hiring illustrator" OR "need 2d artist"'
-]
-
-# Reddit High-Ticket Hiring Streams (RSS Feeds)
-REDDIT_STREAMS = [
-    ("https://www.reddit.com/r/CreatorServices/new/.rss", "🎬 Video Editing / YouTube Creators"),
-    ("https://www.reddit.com/r/HungryArtists/new/.rss", "🎨 Art / Character Commissions"),
-    ("https://www.reddit.com/r/artcommissions/new/.rss", "🎨 Anime / Digital Art (USD)"),
-    ("https://www.reddit.com/r/forhire/new/.rss", "💻 Web Dev / Creative ForHire")
-]
-
-# Junk & Tool Spam Filter (No AI tool promos, no bot showcases)
-JUNK_FILTER = [
-    r"grok bot", r"chatgpt made", r"ai generated", r"my portfolio", r"i am a video editor", 
-    r"dm for orders", r"open for commission", r"hire me", r"my rates", r"selling", r"check out my reel"
-]
 
 def load_seen():
     if os.path.exists(SEEN_FILE):
         try:
-            with open(SEEN_FILE, 'r', encoding='utf-8') as f:
+            with open(SEEN_FILE, "r", encoding="utf-8") as f:
                 return set(json.load(f))
         except:
             return set()
     return set()
 
 def save_seen(seen_set):
-    with open(SEEN_FILE, 'w', encoding='utf-8') as f:
-        json.dump(list(seen_set), f, ensure_ascii=False, indent=2)
-
-def is_junk_post(text):
-    lower = text.lower()
-    for pattern in JUNK_FILTER:
-        if re.search(pattern, lower):
-            return True
-    return False
-
-def generate_ai_analysis(title, text):
-    prompt = f"""
-    You are an elite freelance dealmaker. Analyze this client hiring job post:
-    Title: {title}
-    Details: {text[:500]}
-
-    Respond in EXACTLY this JSON format (no markdown):
-    {{
-        "category": "Video Editing / Web Dev / Art / Thumbnail Design",
-        "budget": "Extracted budget or Negotiable",
-        "urdu_summary": "1-2 lines in Roman Urdu explaining what the client wants and how to message them.",
-        "pitch": "A professional 3-line pitch in English. Mention fast turnaround and high quality. Keep it neutral and ready to send."
-    }}
-    """
-    if GEMINI_KEY:
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={GEMINI_KEY}"
-            resp = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=12)
-            if resp.status_code == 200:
-                raw = resp.json()['candidates'][0]['content']['parts'][0]['text']
-                clean = re.sub(r'```json\s*|\s*```', '', raw).strip()
-                return json.loads(clean)
-        except Exception as e:
-            print(f"[!] Gemini Error: {e}")
-
-    return {
-        "category": "Creative Freelance Lead",
-        "budget": "Negotiable / See Post",
-        "urdu_summary": "Client ko urgent creative/freelance kaam chahiye. Link open karke direct DM karein!",
-        "pitch": f"Hello! I saw your post regarding '{title[:40]}' and would love to assist you.\nI have solid experience delivering fast, high-quality results tailored to your exact needs.\nLet me know your preferred timeline and budget so we can get started right away!"
-    }
+    with open(SEEN_FILE, "w", encoding="utf-8") as f:
+        json.dump(list(seen_set)[-1000:], f, ensure_ascii=False, indent=2)
 
 def send_discord(lead):
-    if not FB_WEBHOOK:
+    if not DISCORD_WEBHOOK:
         return
-
-    # Color codes for visual clarity
-    color = 0x1877F2 if "Facebook" in lead['source'] else (0xFF5722 if "Video" in lead['category'] else 0x00FF88)
-
+    
     embed = {
-        "title": f"🔥 NEW CLIENT LEAD! [{lead['category']}]",
-        "url": lead['url'],
-        "color": color,
+        "title": f"🔥 NEW PAYING CLIENT! [{lead['category']}]",
+        "color": 3066993, # Emerald Green
         "fields": [
-            {"name": "📌 Requirement / Post", "value": lead['title'][:250], "inline": False},
-            {"name": "💰 Budget / Platform", "value": f"**{lead['budget']}** | `{lead['source']}`", "inline": True},
-            {"name": "💡 Client Needs (Roman Urdu)", "value": lead['urdu_summary'], "inline": False},
+            {"name": "📌 Requirement / Post", "value": lead["text"][:600], "inline": False},
+            {"name": "💰 Budget / Platform", "value": f"`{lead.get('budget', 'Negotiable / Inquire')}` | {lead['platform']}", "inline": True},
+            {"name": "💡 Client Needs (Roman Urdu)", "value": lead["urdu_summary"], "inline": False},
             {"name": "🎯 Ready-to-Send Outreach Pitch (English)", "value": f"```{lead['pitch']}```", "inline": False},
-            {"name": "🔗 Direct Link to Message Client", "value": f"[Open Post / Group to DM Client]({lead['url']})", "inline": False}
+            {"name": "🔗 Direct Link to Message Client", "value": f"[Open Post / Profile to DM]({lead['url']})", "inline": False}
         ],
-        "footer": {"text": "24/7 Facebook Groups & Global Lead Hunter"}
+        "footer": {"text": "24/7 Global Creative Hunter • Art, VTuber & Video Leads"}
     }
+    
+    requests.post(DISCORD_WEBHOOK, json={"embeds": [embed]})
 
-    try:
-        requests.post(FB_WEBHOOK, json={"embeds": [embed]}, timeout=15)
-        print(f"[+] Sent lead: {lead['title'][:50]}")
-    except Exception as e:
-        print(f"[!] Discord Error: {e}")
+# 1. REDDIT CLIENT HUNTER (Top 7 Subreddits - 100% Real Hiring Clients)
+def hunt_reddit(seen_set):
+    subreddits = [
+        "HungryArtists", "artcommissions", "Live2D", 
+        "CreatorServices", "hireanartist", "forhire", "DrawForMe"
+    ]
+    leads = []
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    
+    for sub in subreddits:
+        url = f"https://www.reddit.com/r/{sub}/new.json?limit=15"
+        try:
+            res = requests.get(url, headers=headers, timeout=10)
+            if res.status_code != 200:
+                continue
+            data = res.json()
+            posts = data.get("data", {}).get("children", [])
+            for p in posts:
+                d = p.get("data", {})
+                pid = d.get("id")
+                title = d.get("title", "")
+                selftext = d.get("selftext", "")
+                link_flair = d.get("link_flair_text", "").lower()
+                post_url = f"https://reddit.com{d.get('permalink')}"
+                
+                if pid in seen_set:
+                    continue
+                
+                full_text = f"{title}\n{selftext}"
+                
+                # Check if it is a HIRING post
+                is_hiring = False
+                if any(x in title.lower() for x in ["[hiring]", "hiring", "looking for artist", "need an artist", "commissioning", "need editor", "looking for vtuber"]):
+                    is_hiring = True
+                if "hiring" in link_flair or "patron" in link_flair or "request" in link_flair:
+                    is_hiring = True
+                
+                # Exclude self-promotion
+                if any(x in title.lower() for x in ["[for hire]", "for hire", "open for commissions", "[portfolio]"]):
+                    is_hiring = False
+                
+                if is_hiring:
+                    seen_set.add(pid)
+                    # Extract Category
+                    cat = "🎨 Character & Digital Art"
+                    if "vtuber" in full_text.lower() or "live2d" in full_text.lower():
+                        cat = "🎭 VTuber & Live2D"
+                    elif "video" in full_text.lower() or "editor" in full_text.lower() or "mv" in full_text.lower():
+                        cat = "🎬 Video Editing / MV"
+                    elif "logo" in full_text.lower() or "overlay" in full_text.lower():
+                        cat = "🖼️ Graphics / Stream Overlay"
 
-def scrape_facebook_groups(seen):
-    found = 0
-    # Har round me 2 alag Facebook queries search karein
-    queries = random.sample(FB_GROUP_QUERIES, 2)
+                    # Budget Regex
+                    budget_match = re.search(r"(\$\d+|\d+\s?USD|\d+\s?EUR|budget:?\s?\$?\d+)", full_text, re.I)
+                    budget = budget_match.group(0) if budget_match else "Paid Commission"
 
+                    pitch = (
+                        f"Hi there! I saw your request for '{title[:45]}...' and would love to work with you.\n"
+                        f"I specialize in high-quality {cat.split()[-1]} with fast turnaround times and flexible revisions.\n"
+                        f"Let me know your exact vision and timeline so we can get started right away!"
+                    )
+
+                    leads.append({
+                        "category": cat,
+                        "text": f"**{title}**\n\n{selftext[:400]}...",
+                        "budget": budget,
+                        "platform": f"Reddit (r/{sub})",
+                        "urdu_summary": "Client ko urgent kaam chahiye aur budget mojood hai. Direct post open karke comment/DM karein!",
+                        "pitch": pitch,
+                        "url": post_url
+                    })
+        except Exception as e:
+            print(f"Error scraping r/{sub}: {e}")
+        time.sleep(1)
+    return leads
+
+# 2. FACEBOOK PUBLIC GROUPS & CREATIVE HUNTER (Multi-Dork Engine)
+def hunt_facebook_groups(seen_set):
+    queries = [
+        'site:facebook.com/groups ("looking for an artist" OR "need an anime artist") "commission"',
+        'site:facebook.com/groups ("looking for vtuber" OR "need live2d rigger" OR "vtuber model commission")',
+        'site:facebook.com/groups ("hiring video editor" OR "need music video editor" OR "looking for thumbnail artist")',
+        'site:facebook.com/groups ("need a logo designer" OR "stream overlay commission")'
+    ]
+    
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    leads = []
+    
     for q in queries:
         try:
-            print(f"[*] Hunting Facebook Groups: {q[:45]}...")
-            url = f"https://html.duckduckgo.com/html/?q={quote_plus(q)}"
-            headers = {"User-Agent": random.choice(USER_AGENTS)}
-            resp = requests.get(url, headers=headers, timeout=15)
+            # DuckDuckGo HTML Engine (No blocking on cloud)
+            ddg_url = f"https://html.duckduckgo.com/html/?q={urllib.parse.quote(q)}"
+            res = requests.post(ddg_url, headers=headers, timeout=12)
+            if res.status_code == 200:
+                soup = BeautifulSoup(res.text, "html.parser")
+                results = soup.find_all("div", class_="result__body")
+                for r in results[:4]:
+                    link_elem = r.find("a", class_="result__url")
+                    title_elem = r.find("a", class_="result__snippet") or r.find("h2")
+                    snippet_elem = r.find("a", class_="result__snippet")
+                    
+                    if not link_elem or not snippet_elem:
+                        continue
+                    
+                    url = link_elem.get("href", "")
+                    if "duckduckgo.com/l/?uddg=" in url:
+                        url = urllib.parse.unquote(url.split("uddg=")[1].split("&")[0])
+                    
+                    snippet = snippet_elem.get_text(strip=True)
+                    lead_id = url
+                    
+                    if lead_id in seen_set or len(snippet) < 30:
+                        continue
+                    
+                    # Filter out self-promo
+                    if any(x in snippet.lower() for x in ["open for commission", "my commission prices", "dm me for art services", "i am an artist"]):
+                        continue
+                    
+                    seen_set.add(lead_id)
+                    
+                    cat = "👥 Facebook Group Request"
+                    if "vtuber" in snippet.lower() or "live2d" in snippet.lower():
+                        cat = "🎭 FB Group: VTuber / Live2D"
+                    elif "video" in snippet.lower() or "edit" in snippet.lower():
+                        cat = "🎬 FB Group: Video Editing / MV"
+                    elif "artist" in snippet.lower() or "art" in snippet.lower():
+                        cat = "🎨 FB Group: Art & Commission"
 
-            if resp.status_code != 200:
-                continue
-
-            matches = re.findall(r'<a class="result__url" href="([^"]+)".*?<a class="result__snippet[^>]*>(.*?)</a>', resp.text, re.DOTALL)
-            print(f"[+] Found {len(matches)} FB Group candidates")
-
-            for raw_link, raw_snippet in matches:
-                clean_link = unescape(raw_link).strip()
-                if "uddg=" in clean_link:
-                    clean_link = re.search(r'uddg=([^&]+)', clean_link).group(1)
-                    clean_link = unquote(clean_link)
-
-                # Sirf Facebook Groups ke direct links accept karo
-                if "facebook.com/groups/" not in clean_link:
-                    continue
-
-                snippet_text = re.sub(r'<[^>]+>', '', raw_snippet).strip()
-                if len(snippet_text) < 30 or is_junk_post(snippet_text):
-                    continue
-
-                post_hash = str(hash(clean_link + snippet_text[:30]))
-                if post_hash in seen:
-                    continue
-
-                # Category determine karo
-                cat = "Video Editing" if any(w in snippet_text.lower() for w in ["video", "editor", "reels", "shorts"]) else (
-                    "Web Development" if any(w in snippet_text.lower() for w in ["website", "developer", "shopify", "wordpress"]) else (
-                        "Thumbnail Design" if "thumbnail" in snippet_text.lower() else "Art & Commission"
-                    )
-                )
-
-                ai_data = generate_ai_analysis(f"Facebook Group: {cat} Request", snippet_text)
-
-                lead = {
-                    "title": snippet_text[:200],
-                    "budget": ai_data.get('budget', 'Negotiable / USD'),
-                    "category": f"👥 Facebook Group: {cat}",
-                    "urdu_summary": ai_data.get('urdu_summary', 'Facebook Group me client ne hiring post daali hai. Link open karke client ko foran DM ya comment karein.'),
-                    "pitch": ai_data.get('pitch', ''),
-                    "url": clean_link,
-                    "source": "Facebook Public Groups"
-                }
-
-                seen.add(post_hash)
-                send_discord(lead)
-                found += 1
-                time.sleep(1)
-
-        except Exception as e:
-            print(f"[!] Error in Facebook scraping: {e}")
-
-    return found
-
-def scrape_reddit_rss(seen):
-    found = 0
-    headers = {"User-Agent": "android:com.freelancehunter.app:v2.1.0 (by /u/app_hunter)"}
-
-    for rss_url, source_tag in REDDIT_STREAMS:
-        try:
-            resp = requests.get(rss_url, headers=headers, timeout=12)
-            if resp.status_code != 200:
-                continue
-
-            root = ET.fromstring(resp.content)
-            ns = {'atom': 'http://www.w3.org/2005/Atom'}
-
-            for entry in root.findall('atom:entry', ns):
-                title_el = entry.find('atom:title', ns)
-                link_el = entry.find('atom:link', ns)
-                id_el = entry.find('atom:id', ns)
-                content_el = entry.find('atom:content', ns)
-
-                if title_el is None or link_el is None:
-                    continue
-
-                title = title_el.text or ""
-                url = link_el.attrib.get('href', '')
-                post_id = id_el.text if id_el is not None else url
-                content_text = content_el.text if content_el is not None else ""
-
-                # Strict Buyer check
-                is_for_hire = re.search(r'\[For\s*Hire\]|\[Artist\]|\[Editor\s*for\s*hire\]|\[Selling\]', title, re.IGNORECASE)
-                is_hiring = re.search(r'\[Hiring\]|\[Paid\]|\[Buying\]|Looking to hire|Need an editor|Need a website|Need a developer|Need an artist|Hiring editor|Looking for editor|Need thumbnail', title, re.IGNORECASE)
-
-                if is_for_hire or not is_hiring or is_junk_post(title):
-                    continue
-
-                if post_id in seen:
-                    continue
-
-                clean_desc = re.sub(r'<[^>]+>', '', content_text)[:500]
-                ai_data = generate_ai_analysis(title, clean_desc)
-
-                lead = {
-                    "title": title,
-                    "budget": ai_data.get('budget', 'Negotiable / USD'),
-                    "category": ai_data.get('category', source_tag),
-                    "urdu_summary": ai_data.get('urdu_summary', 'Reddit par client ne hiring post lagayi hai. Direct DM karein.'),
-                    "pitch": ai_data.get('pitch', ''),
-                    "url": url,
-                    "source": source_tag
-                }
-
-                seen.add(post_id)
-                send_discord(lead)
-                found += 1
-                time.sleep(1)
-
-        except Exception as e:
-            print(f"[!] Error in Reddit stream: {e}")
-
-    return found
-
-def main():
-    seen = load_seen()
-    total_found = 0
-
-    print("🚀 Running Facebook Groups + Global Creative Hunter...")
-    total_found += scrape_facebook_groups(seen)
-    total_found += scrape_reddit_rss(seen)
-
-    save_seen(seen)
-
-    if FB_WEBHOOK:
-        status_embed = {
-            "title": "⚡ FACEBOOK GROUPS & CREATIVE SCAN COMPLETE",
-            "description": f"Round Mukammal!\n\n**Total Qualified Paying Clients Found:** `{total_found}`\n\n👥 Facebook Groups + 🎬 Video/Reels + 🖼️ Thumbnails + 🎨 Art Streams Active.",
-            "color": 0x1877F2
-        }
-        try:
-            requests.post(FB_WEBHOOK, json={"embeds": [status_embed]}, timeout=10)
-        except:
-            pass
-
-if __name__ == "__main__":
-    main()
+                    pitch = (
+                        "Hello! I saw your post regarding this request in the group and would 
