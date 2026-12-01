@@ -1,0 +1,32 @@
+name: Autonomous Content OS Engine
+
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: 'Enter Video Topic (Leave blank for Auto-Pilot Viral Trend):'
+        required: false
+        default: ''
+
+jobs:
+  produce-content:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: |
+          pip install requests edge-tts
+
+      - name: Run Creator Pipeline
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+        run: |
+          python agent_core.py --topic "${{ github.event.inputs.topic }}" 
